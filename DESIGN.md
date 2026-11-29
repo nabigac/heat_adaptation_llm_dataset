@@ -1,6 +1,6 @@
 # Design Doc: Heat Adaptation LLM Dataset
 
-**Research design · updated 2026-11-25**
+**Research design · updated 2026-11-29**
 
 [Sample](#study-sample) · [Workflow](#workflow-and-comparison) · [Evaluation](#4-evaluation) · [Dataset building](#5-post-study-dataset-building) · [Coding rules](#f-action-coding-rules) · [Calculations](#g-evaluation-measures-and-calculations)
 
@@ -10,22 +10,22 @@ Heat adaptation actions are spread across government plans, with varied terminol
 
 This study pairs heat adaptation experts with open-weight large language models (LLMs) accessed through hosted APIs. It preserves source documents, prompts, settings, available model-version information, outputs, and expert judgments so the workflow can be examined and reproduced.
 
-The study compares three configurations:
+The study compares three agent workflows as experimental conditions:
 
-| Configuration | How it works |
+| Agent workflow | How it works |
 | --- | --- |
-| **Extractor (E)** | One model extracts actions and supporting evidence from the prepared plan. |
-| **Extractor + Verifier (E+V)** | A second model, the verifier (V), checks that exact saved extractor output against the same plan and revises it. |
-| **Collaboration (C)** | A coordinator directs two model workers to investigate the plan and assemble one answer, independently of E/E+V. |
+| **Extractor (E)** | Single-agent extraction of actions and supporting evidence from the prepared plan. |
+| **Extractor + Verifier (E+V)** | Sequential two-agent workflow: a verifier (V) checks and revises the exact saved extractor output against the same plan. |
+| **Collaboration (C)** | Coordinator-led multi-agent collaboration: one coordinator directs two workers to investigate the plan and assemble one answer, independently of E/E+V. |
 
 ## 2. Research aim and objectives
 
-Develop and evaluate an expert–LLM extraction workflow, then build a heat adaptation action dataset using the selected configuration.
+Develop and evaluate expert–LLM extraction workflows, then build a heat adaptation action dataset using the selected workflow.
 
 1. **Understand how experts and LLMs build the workflow.** Document problems, revisions, and practical lessons from refinement.
-2. **Evaluate verification and collaboration.** Compare E, E+V, and C for action accuracy/completeness, evidence, unresolved issues, and successful-run resource use.
+2. **Evaluate sequential verification and coordinated multi-agent collaboration.** Compare E, E+V, and C for action accuracy/completeness, evidence, unresolved issues, and successful-run resource use.
 
-The workflow is agentic: models can request document tools while completing their tasks. Dataset building follows the comparison study; instruction export and fine-tuning are deferred.
+The workflows are agentic: models can request document tools while completing their tasks. E+V and C both use multiple agents; E+V follows a fixed sequence, while C adapts task allocation and coordination. Dataset building follows the comparison study; instruction export and fine-tuning are deferred.
 
 ## 3. Methods
 
@@ -73,7 +73,7 @@ In model outputs, group concerns about one action into one issue. Source problem
 
 ### Workflow and comparison
 
-| Configuration | Models and task | Input |
+| Agent workflow | Models and task | Input |
 | --- | --- | --- |
 | **Extractor (E)** | Inkling 2 Small (`thinkingmachines/Inkling-2-Small`) extracts actions. | Whole prepared plan. |
 | **Extractor + Verifier (E+V)** | DeepSeek V4.1 Flash 1017 (`deepseek-ai/DeepSeek-V4.1-Flash-1017`) checks and revises E. | That exact saved E and its prepared plan. |
@@ -89,14 +89,14 @@ Version and run selection are tracked manually:
 
 1. Record the final code version, model/host identities, prompts, generation controls, tools, budgets, timeouts, validation/repair policies, and each plan's source/preparation version. Fix coding and scoring rules.
 2. Run all ten plans under the final settings with `purpose: comparison`. For each, record the first validated successful E, its first successful linked V, and the first successful independent C. V retries retain that E. The purpose label alone does not identify final selections.
-3. Retry execution failures with unchanged settings. **Any workflow change requires rerunning all three configurations across all ten plans**, including earlier successes.
+3. Retry execution failures with unchanged settings. **Any workflow change requires rerunning all three workflows across all ten plans**, including earlier successes.
 4. Check the manual log and saved evidence before assessment/reporting: all **30 selected outputs** must use the final versions. Keep earlier outputs as history.
 
-Each configuration uses its own fixed definition across plans. C's task sequence may adapt within that definition. No software command to create or freeze a study round is required.
+Each workflow uses its own fixed definition across plans. C's task sequence may adapt within that definition. No software command to create or freeze a study round is required.
 
 #### Budgets, processing, and preservation
 
-Each configuration has a 90-minute ceiling, including a protected 30-minute final-answer window. E+V shares the first 60 minutes between complete E execution and V investigation; an E exceeding that allowance cannot enter timed E+V. C shares its budget across all agents. Human waiting is excluded. Common ceilings do not establish equal computation; [implementation settings](IMPLEMENTATION.MD#current-configuration-settings) define the other limits.
+Each workflow has a 90-minute ceiling, including a protected 30-minute final-answer window. E+V shares the first 60 minutes between complete E execution and V investigation; an E exceeding that allowance cannot enter timed E+V. C shares its budget across all agents. Human waiting is excluded. Common ceilings do not establish equal computation; [implementation settings](IMPLEMENTATION.MD#current-configuration-settings) define the other limits.
 
 A submitted tool timeout fails the execution, preserves available evidence/late replies, and stops further model requests. Ordinary unreadable-source/OCR replies may remain recoverable. Execution success means format and execution checks pass; experts still judge substantive quality.
 
@@ -152,7 +152,7 @@ Interpretation will account for:
 
 ## 5. Post-study dataset building
 
-Choose one configuration and rerun it with `purpose: dataset_building`, including the original ten plans. Those plans retain `study_set: comparison`; additional plans use `study_set: expansion`. V requires an E with the same purpose, and retries retain their purpose. Purpose controls eligibility and bookkeeping without changing extraction rules. Comparison assessments accept only comparison-purpose runs.
+Choose one workflow and rerun it with `purpose: dataset_building`, including the original ten plans. Those plans retain `study_set: comparison`; additional plans use `study_set: expansion`. V requires an E with the same purpose, and retries retain their purpose. Purpose controls eligibility and bookkeeping without changing extraction rules. Comparison assessments accept only comparison-purpose runs.
 
 Experts review **remaining open issues only**. Retain every original issue; open concerns and newly raised expert concerns require expert resolutions before finalization. Preserve model-resolved statuses/resolutions. After action merges/removals, update links while retaining the original concerns. Record `review_scope: open_issues_only`; completeness, omissions, and model-resolved concerns remain outside this review scope.
 
@@ -166,7 +166,7 @@ Experts review **remaining open issues only**. Retain every original issue; open
 
 Completed and combined data contain **no issue objects**; separate review evidence retains the decisions and source limitations. Further edits start a new draft, and each combined build preserves a new version. Read-only `validate_reviewed_plan` and `validate_heat_action_dataset` recheck saved outputs and evidence without changing them or supplying expert judgments.
 
-Comparison work uses `data/comparison/`; drafts, reviewed plans, and combined versions use `data/dataset_building/`. PDFs, preparations, and model runs are shared across stages. The core software path is implemented; real-plan pilots and study execution remain. Instruction export and fine-tuning are deferred. See the [command workflow](README.md#7-run-the-chosen-configuration-for-dataset-building).
+Comparison work uses `data/comparison/`; drafts, reviewed plans, and combined versions use `data/dataset_building/`. PDFs, preparations, and model runs are shared across stages. The core software path is implemented; real-plan pilots and study execution remain. Instruction export and fine-tuning are deferred. See the [command workflow](README.md#7-run-the-chosen-workflow-for-dataset-building).
 
 ## Appendix: dataset, coding rules, and evaluation
 
@@ -355,7 +355,7 @@ For issue assessment, only initially open E issues that V marks resolved require
 | Per-plan results | Retain counts/denominators and one exact saved calculation per plan. Manually check all 30 selected outputs against final settings. |
 | Percentages | Equal-weight mean of valid per-plan percentages across the ten-plan sample. |
 | Paired changes | E+V minus E and C minus E+V within plans, then mean over eligible pairs; percentage changes use percentage points. |
-| Counts/resources | Labelled configuration totals; confirmed/claimed V resolutions use the same contributing plans. |
+| Counts/resources | Labelled totals by workflow; confirmed/claimed V resolutions use the same contributing plans. |
 | Missing values | `null` for pending/unavailable observations; missing required usage/duration makes its total unavailable. Zero-denominator percentages are not applicable. |
 
 Identify contributing/excluded plans for every measure. Undetermined support keeps affected quality measures pending. Check activities absent from the reference against the PDF and record reference gaps; absence alone does not establish unsupported content. Review notes retain quotation, citation, addition, issue, and C collaboration examples.

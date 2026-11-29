@@ -1,6 +1,6 @@
 # Implementation: Heat Adaptation LLM Dataset
 
-**Implementation guide · updated 2026-11-25**
+**Implementation guide · updated 2026-11-29**
 
 Technical reference for code, saved files, contracts, and remaining work. [README.md](README.md) gives commands; [DESIGN.md](DESIGN.md) defines the study; [CHANGELOG.md](CHANGELOG.md) preserves project history.
 
@@ -11,7 +11,7 @@ Technical reference for code, saved files, contracts, and remaining work. [READM
 | Preparation and E/V/C execution | Implemented; early runs completed on the two initial plans under earlier settings. |
 | References, assessments, metrics, summaries | Implemented for the comparison sample; real expert assessment pending. |
 | Latest guidance, C prompts, budgets | Checked offline; fresh live checks and quality assessment pending. |
-| Ten-plan study execution | One comparison workflow throughout. Final versions, first-successful selections, and all 30 outputs are checked manually. |
+| Ten-plan study execution | All ten plans use E, E+V, and C under fixed final settings. Versions, first-successful selections, and all 30 outputs are checked manually. |
 | Dataset building | Execution, review drafts, finalization, assembly, and read-only completed-output validation implemented; real-plan pilot pending. |
 
 ## 1. File directory
@@ -105,7 +105,7 @@ Git tracks code, schemas, prompts, profiles, registry metadata, tests, and docum
 | [src/plan_reviews.py](src/plan_reviews.py) | Dataset-building run selection, editable draft checks, issue continuity, reviewed-plan finalization, and completed snapshot loading. |
 | [src/expert_templates.py](src/expert_templates.py) | Guided blank actions/issues, field instructions, and unfinished-guidance detection. |
 | [src/assessments.py](src/assessments.py) | Compatible run selection, frozen-reference/source checks, exact input fingerprints, and prefilled review CSV creation. |
-| [src/assessment_validation.py](src/assessment_validation.py) | Read-only assessment input/CSV checks, parsed judgments, pending fields, and review status by configuration. |
+| [src/assessment_validation.py](src/assessment_validation.py) | Read-only assessment input/CSV checks, parsed judgments, pending fields, and review status by workflow. |
 | [src/metrics.py](src/metrics.py) | Per-plan measures, paired changes, explicit availability states, and preserved result/CSV/input/code snapshots. |
 | [src/metric_summaries.py](src/metric_summaries.py) | Saved-package validation, archived-review recalculation, explicit cross-plan selections, aggregation, and preserved reports. |
 | [src/document_tools.py](src/document_tools.py) | PDF rendering/image inspection, EasyOCR, source-bound page/quotation tools, and the local MCP server. |
@@ -169,6 +169,8 @@ Dates use `YYYY-MM-DD`, timestamps UTC, durations seconds, and paths project-rel
 
 `cli.main()` parses arguments and delegates through named handlers. Parser helpers group commands by workflow; application modules own validation and saving.
 
+The guides use **agent workflow** for E/E+V/C and **configuration/settings** for models, prompts, tools, and budgets. The CLI flag `--configuration` and saved `configuration` workflow labels keep their existing names and E/E+V/C values.
+
 | Commands | Application entry points |
 | --- | --- |
 | `add_plan`, `update_plan_data`, `prepare_plan` | `documents.register_document()`, `update_document_metadata()`, `prepare_document()` |
@@ -189,7 +191,7 @@ Model execution follows `CLI → saved runner → controller → Hugging Face AP
 
 All ten plans belong to one comparison sample. Refine on two first, extend execution to the other eight, and compare all ten under the final settings. Study runs use `purpose: comparison`; assessments, calculations, and summaries select only those outputs. Keep a manual log of the code/settings version, each preparation, selected E/V/C IDs, and prior exposure. V uses that log's E input.
 
-Select the first successful E, linked V, and independent C. Retry execution failures without changing settings. Any workflow change requires rerunning all three configurations on all ten plans. Check all 30 selected outputs against the intended versions before final assessment/reporting; preserve earlier selections as history.
+Select the first successful E, linked V, and independent C. Retry execution failures without changing settings. Any workflow change requires rerunning all three workflows on all ten plans. Check all 30 selected outputs against the intended versions before final assessment/reporting; preserve earlier selections as history.
 
 No study-round creation/freezing commands are planned. Existing records preserve source, code, prompts, settings, and links for manual checks. The implemented expert-reference freeze is separate.
 
@@ -256,7 +258,7 @@ Configured limits for future runs are shown below; saved runs retain their origi
 | Document-tool submissions | 25 | 50: 25 per stage | 75: 25 per agent across all its tasks |
 | Maximum model-request timeout | 1,800 seconds | Same | Same |
 | Maximum document-tool timeout | 120 seconds | Same | Same |
-| Whole-configuration elapsed ceiling | 5,400 seconds (90 minutes) | Shared by linked E and V; human waiting excluded | Shared by all agents; overlapping work counted once |
+| Whole-workflow elapsed ceiling | 5,400 seconds (90 minutes) | Shared by linked E and V; human waiting excluded | Shared by all agents; overlapping work counted once |
 | Protected final-generation window | 1,800 seconds: Inkling's answer | 1,800 seconds: V's revised answer | 1,800 seconds: GLM's combined answer |
 | Work before that final window | At most 3,600 seconds of investigation | At most 3,600 seconds for complete E plus V investigation | At most 3,600 seconds for coordinator/worker investigation, including worker results |
 | Aggregate estimated-token ceiling | 31,457,280 | 31,457,280 shared by E and V | 31,457,280 shared by all agents |
@@ -270,7 +272,7 @@ The endpoint is `https://router.huggingface.co/v1`; routing appends `:deepinfra`
 
 Null sampling controls leave provider defaults unspecified, without establishing determinism or identical sampling across models. Current settings need fresh live checks; experts establish output quality.
 
-### Configuration time allowance
+### Workflow time allowance
 
 The 90-minute ceiling includes a protected 30-minute final window: `max_elapsed_seconds: 5400`, `final_generation_seconds: 1800`. Generation can begin earlier when investigation finishes.
 
@@ -278,7 +280,7 @@ V subtracts its linked E duration, excluding human waiting. Missing duration or 
 
 Timing starts before input assembly. Clip setup/requests to phase deadlines. Investigation exhaustion triggers final handoff; unsubmitted tools receive explicit results. A late overall result cannot succeed, though cleanup/saving may finish afterward. New runs preserve `artifacts/time_budget.json` and `artifacts/final_handoff.json`; older profiles retain original behavior.
 
-### Configuration request and token allowances
+### Workflow request and token allowances
 
 Use the settings table as the numeric specification:
 
@@ -458,7 +460,9 @@ Open issues require null resolver/resolution. Resolved issues require an allowed
 
 ### Collaboration (C)
 
-The controller starts from the prepared plan without E/V or expert answers. Its runner/CLI accept comparison or dataset-building purpose under the same membership rules as E/V. Retries retain source and purpose. The purpose does not change the controller's source packet or model messages.
+C is a multi-agent system with one coordinator and two workers. The coordinator delegates tasks, reconciles their findings, and produces the final answer.
+
+It starts from the prepared plan without E/V or expert answers. Its runner/CLI accept comparison or dataset-building purpose under the same membership rules as E/V. Retries retain source and purpose; purpose does not change the source packet or model messages.
 
 | Agent | Model/profile | Responsibility |
 | --- | --- | --- |
@@ -546,7 +550,7 @@ This tests interfaces, not live worker or full-plan quality. Historical outcomes
 
 ## 6. Expert review and dataset assembly
 
-One PDF-coded reference serves all three configurations. Reference, assessment, and review records capture no names or study IDs.
+One PDF-coded reference serves all three workflows. Reference, assessment, and review records capture no names or study IDs.
 
 ### Expert reference creation — implemented
 
@@ -608,12 +612,12 @@ ID lists are JSON arrays in CSV cells. Confirm groups by combining splits/duplic
 
 | Table | Checks |
 | --- | --- |
-| Reference scores | Exactly one row per reference activity/configuration; copied context intact; known output IDs; 0/0.5/1 only; omission `[]` requires zero. |
-| Output review | Unique group IDs per configuration; nonempty known record lists; original linked evidence; full coverage before completion. One group may combine records, and several groups may link a bundle. |
+| Reference scores | Exactly one row per reference activity/workflow; copied context intact; known output IDs; 0/0.5/1 only; omission `[]` requires zero. |
+| Output review | Unique group IDs per workflow; nonempty known record lists; original linked evidence; full coverage before completion. One group may combine records, and several groups may link a bundle. |
 | V resolutions | Exactly eligible claims, with copied context intact. |
 | Consistency | Unsupported activities cannot have adequate evidence; explanations are required for completion. |
 
-Blank fields, uncovered records, and `undetermined` stay pending. Valid partial review returns 0; invalid data returns 1. `--require-complete` also rejects pending review. Readiness is per table/configuration, without establishing scientific correctness or full-sample completeness.
+Blank fields, uncovered records, and `undetermined` stay pending. Valid partial review returns 0; invalid data returns 1. `--require-complete` also rejects pending review. Readiness is per table/workflow, without establishing scientific correctness or full-sample completeness.
 
 The API returns parsed judgments and four file hashes, withholding usable data on errors. It writes/repairs nothing. CSVs accept reordered columns, UTF-8 byte-order marks, CRLF, and multiline cells.
 
@@ -666,7 +670,7 @@ Metrics use comparison and preserve exact assessment metadata/review files. Per-
 | --- | --- |
 | Percentages | Equal-weight mean of available per-plan percentages; activity denominators stay in per-plan rows. |
 | Paired changes | Mean of eligible within-plan changes for each contrast/measure. |
-| Counts/resources | Labelled totals by configuration over available plans, with applicable denominators. |
+| Counts/resources | Labelled totals by workflow over available plans, with applicable denominators. |
 | V confirmations | Sum confirmed/claimed counts over the same eligible plans; no-claim plans contribute known zeros. |
 
 Each aggregate records method, unit/status, contributing plan count/IDs, and excluded IDs/statuses/reasons. Measures may use different plans. Never replace pending/missing values with zero. Pilots may use subsets; manually select all ten consistent final calculations for study reporting.
@@ -677,9 +681,9 @@ Write a new `data/comparison/reports/summary_NNNN/` with JSON, per-plan/aggregat
 
 Review uses separate draft, completion-record, and clean-plan contracts. `validate_curated_dataset()` remains a lower-level answer check supporting expert resolutions. Model answers retain their E/V or C identities and exclude expert fixes.
 
-After choosing a configuration, rerun original comparison plans and later expansion plans with `--purpose dataset_building`. Saved runs stay under `runs/<plan_id>/`; drafts/completed reviews use `data/dataset_building/`.
+After choosing a workflow, rerun original comparison plans and later expansion plans with `--purpose dataset_building`. Saved runs stay under `runs/<plan_id>/`; drafts/completed reviews use `data/dataset_building/`.
 
-`create_review_draft <plan_id> --configuration {E,E+V,C} [--run-id <ID>]` copies one validated successful dataset-building answer. Omitted IDs select the highest-numbered eligible run; invalid explicit IDs fail without fallback. E+V checks its linked E. Record the collection configuration/version manually; draft creation does not impose a collection-wide choice.
+`create_review_draft <plan_id> --configuration {E,E+V,C} [--run-id <ID>]` copies one validated successful dataset-building answer of the selected workflow. Omitted IDs select the highest-numbered eligible run; invalid explicit IDs fail without fallback. E+V checks its linked E. Record the collection workflow and settings/code version manually; draft creation does not impose a collection-wide choice.
 
 Each new `review_NNNN/` contains `review_draft.json` and the exact `source_run.json`. IDs are reserved across draft/completed roots, including interrupted folders. Source metadata/fingerprints and original issues are checked against the saved run; no model/OCR calls or factual judgments run.
 
@@ -691,13 +695,13 @@ Use one writer during creation/finalization. Publish the completion record last 
 
 `load_completed_review()` checks the four-file snapshot and rereads bytes to detect intervening edits. It returns parsed data/history/source and exact checked bytes for live reviews or archived dataset inputs. `load_reviewed_plan()` exposes data/history through that shared loader. Both are independent of later original-draft edits; original source runs/evidence remain required.
 
-`validate_reviewed_plan <plan_id> --review-id <ID>` exposes the completed-plan loader through the CLI. It reports pass/failure, configuration, action count, and scope without modifying files or creating a version. These checks already run during finalization and assembly.
+`validate_reviewed_plan <plan_id> --review-id <ID>` exposes the completed-plan loader through the CLI. It reports pass/failure, selected workflow, action count, and scope without modifying files or creating a version. These checks already run during finalization and assembly.
 
 ### Combined action datasets — implemented
 
 `build_heat_action_dataset --review <completed_review_folder>` accepts project-relative folders or their `reviewed_plan.json`; repeat once per plan. Require explicit completed review versions, with no latest default. Accept comparison and expansion plans through their dataset-building runs. Reject duplicate plan IDs or original PDF fingerprints before publication.
 
-Load each four-file completed review through `load_completed_review()`. Require one common configuration and workflow definition. Version 1 compares saved settings (model/provider, ordered prompt text/paths, generation, tools, budgets, and timeouts), recorded software-version fields, and archived execution-code hashes. E+V includes its exact E and V; C includes all profiles/shared limits. Source text, run IDs, timings, usage, Git commit/dirty, hardware, and loaded-state observations remain preserved but do not define compatibility. Unknown hosted revisions remain unverified.
+Load each four-file completed review through `load_completed_review()`. Require the same agent workflow and recorded execution definition. Version 1 compares saved settings (model/provider, ordered prompt text/paths, generation, tools, budgets, and timeouts), recorded software-version fields, and archived execution-code hashes. E+V includes its exact E and V; C includes all profiles/shared limits. Source text, run IDs, timings, usage, Git commit/dirty, hardware, and loaded-state observations remain preserved but do not define compatibility. Unknown hosted revisions remain unverified.
 
 Write a new `dataset_NNNN/`, preserving occupied/interrupted numbers. `heat_action_dataset.json` contains `schema_version: 1` and `plans`, each with `plan_id`, `metadata`, and `actions`; action IDs remain local. `dataset_contents.json` records exact review paths/IDs, run IDs, four-file fingerprints, common workflow/definition fingerprint, counts, UTC build time, and assembly-code fingerprints. Review evidence stays in `inputs/<plan_id>/<review_id>/`; assembly source/contracts/dependency files use `artifacts/code/`.
 
@@ -711,7 +715,7 @@ Use one writer. Recheck selected inputs, execution workflow, and current assembl
 
 ### Current checkpoint
 
-All three configurations have completed early live runs on both plans. These reviewed outputs used earlier settings and are not the final study set or a live test of the current budgets.
+All three workflows have completed early live runs on both plans. These reviewed outputs used earlier settings and are not the final study set or a live test of the current budgets.
 
 <details>
 <summary>Earlier live outputs and preliminary observations</summary>
@@ -735,8 +739,8 @@ Remaining work is real-plan execution and expert judgment. Pilots may identify f
 | --- | --- |
 | Pilot review | Complete/validate/freeze initial references; test activity grouping, scoring, evidence judgments, V resolutions, and disagreements. |
 | Complete study | Add/prepare eight plans, check current E/V/C, fix final versions, and run all ten under the full-rerun rule. Maintain the manual run log. |
-| Assess and report | Complete judgments, validate, calculate, and summarize all ten plans. Check sample/versions manually and choose one configuration. |
-| Build dataset | Rerun that configuration with dataset-building purpose; pilot open-issue review, finalization, both completed-output validators, and combined assembly on real plans. |
+| Assess and report | Complete judgments, validate, calculate, and summarize all ten plans. Check sample/versions manually and choose one workflow. |
+| Build dataset | Rerun that workflow with dataset-building purpose; pilot open-issue review, finalization, both completed-output validators, and combined assembly on real plans. |
 | Later training | Instruction export and fine-tuning follow dataset assembly. |
 
 ## Appendix: supporting JSON files

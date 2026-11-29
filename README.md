@@ -1,18 +1,18 @@
 # heat adaptation LLM dataset
 
-a research workflow pairing heat adaptation experts with large language models (LLMs) to extract actions from government plans, compare three configurations, and build a heat adaptation action dataset.
+a research workflow pairing heat adaptation experts with large language models (LLMs) to compare single-agent and multi-agent workflows for extracting actions from government plans, then build a heat adaptation action dataset.
 
-| configuration | how it works |
+| agent workflow | how it works |
 | --- | --- |
-| **extractor (E)** | inkling 2 small extracts actions and evidence. |
-| **extractor + verifier (E+V)** | deepseek v4.1 flash 1017 checks and revises that exact saved E. |
-| **collaboration (C)** | glm-5.3-flash coordinates inkling and deepseek as flexible workers, independently of E/E+V. |
+| **extractor (E)** | single-agent extraction: inkling 2 small extracts actions and evidence. |
+| **extractor + verifier (E+V)** | sequential two-agent workflow: deepseek v4.1 flash 1017 checks and revises that exact saved E. |
+| **collaboration (C)** | coordinator-led multi-agent collaboration: glm-5.3-flash coordinates inkling and deepseek as two flexible workers, independently of E/E+V. |
 
 LLM inference uses hugging face with deepinfra as the fixed host. PDF preparation, optical character recognition (OCR), and document tools run locally.
 
 [study design](DESIGN.md) · [implementation details](IMPLEMENTATION.MD) · [project history](CHANGELOG.md)
 
-[workflow](#workflow-overview) · [comparison commands](#1-register-and-prepare) · [dataset building](#7-run-the-chosen-configuration-for-dataset-building)
+[workflow](#workflow-overview) · [comparison commands](#1-register-and-prepare) · [dataset building](#7-run-the-chosen-workflow-for-dataset-building)
 
 ## study design
 
@@ -21,7 +21,7 @@ LLM inference uses hugging face with deepinfra as the fixed host. PDF preparatio
 3. run all ten plans through E, E+V, and C: **30 successful outputs**.
 4. compare each plan's outputs against one shared expert reference.
 
-track versions and selected run IDs manually. use the first successful E, its first successful linked V, and the first successful independent C under the final settings. retry execution failures with unchanged settings. **any workflow change requires rerunning all three configurations across all ten plans.** preserve earlier runs as history.
+track versions and selected run IDs manually. use the first successful E, its first successful linked V, and the first successful independent C under the final settings. retry execution failures with unchanged settings. **any workflow change requires rerunning all three workflows across all ten plans.** preserve earlier runs as history.
 
 all ten plans belong to one comparison sample. study runs use `--purpose comparison` (the default); the manual log identifies the final study selections. record which plans informed refinement and experts' prior output exposure. runtime and tokens cover the selected successful runs; metrics and reports omit failure counts. see the [research protocol](DESIGN.md#workflow-and-comparison).
 
@@ -48,7 +48,7 @@ flowchart TD
     assessment --> validation["validate assessment"]
     validation --> metrics["calculate metrics"]
     metrics --> summary["summarize all ten plans"]
-    summary --> chosen["choose one configuration"]
+    summary --> chosen["choose one agent workflow"]
     chosen --> building["rerun with purpose dataset_building"]
     building --> review["create draft; resolve and validate open issues"]
     review --> reviewed["finalize and check reviewed plan"]
@@ -150,7 +150,7 @@ replace example run IDs with those printed by your commands. V uses the selected
 
 all runs default to comparison. once settings are final, rerun all ten plans, including both initial plans. use `--input-run-id` for the E selected in your manual log. record selected IDs, versions, and prior exposure; the comparison label alone does not identify final study results.
 
-current configurations have a 90-minute ceiling with 30 minutes reserved for the final answer. E+V shares its allowance between E and V. see the [settings table](IMPLEMENTATION.MD#current-configuration-settings) for request, tool, token, and time limits.
+each workflow has a 90-minute ceiling with 30 minutes reserved for the final answer. E+V shares its allowance between E and V. see the [settings table](IMPLEMENTATION.MD#current-configuration-settings) for request, tool, token, and time limits.
 
 ### 3. complete and freeze the expert reference
 
@@ -216,9 +216,9 @@ this two-plan example shows the selection syntax. repeat `--result` once for eac
 
 reports go to `data/comparison/reports/summary_NNNN/`. they contain JSON/CSV, selected result copies, and code snapshots. percentages use equal-weight per-plan means; paired changes use plans with both measures. counts/resources are labelled totals. every aggregate lists contributing and excluded plans. see [reporting details](IMPLEMENTATION.MD#cross-plan-summaries--implemented).
 
-### 7. run the chosen configuration for dataset building
+### 7. run the chosen workflow for dataset building
 
-after the study, choose one configuration and rerun it with `--purpose dataset_building`, including the original ten plans. plan membership and run purpose are separate:
+after the study, choose one workflow and rerun it with `--purpose dataset_building`, including the original ten plans. plan membership and run purpose are separate:
 
 | plan's study set | allowed run purposes |
 | --- | --- |
@@ -237,9 +237,9 @@ uv run --locked heat-adaptation-llm-dataset run_verify_mode plan_0001 \
   --input-run-id run_extract_0009 --purpose dataset_building
 ```
 
-replace `run_extract_0009` with the new E ID. V requires an E with the same purpose; omitting the ID selects the latest eligible E of that purpose. C accepts the same purpose flag. the flag changes eligibility and saved records; prompts, settings, and execution checks follow the selected configuration.
+replace `run_extract_0009` with the new E ID. V requires an E with the same purpose; omitting the ID selects the latest eligible E of that purpose. C accepts the same purpose flag. the flag changes eligibility and saved records; prompts, settings, and execution checks follow the selected workflow.
 
-these runs stay under `runs/<plan_id>/` and cannot enter comparison assessments. the original ten plans keep `study_set: comparison`; additional plans use `expansion`. record the chosen configuration/settings manually; assembly checks that the selected reviews share a recorded workflow version.
+these runs stay under `runs/<plan_id>/` and cannot enter comparison assessments. the original ten plans keep `study_set: comparison`; additional plans use `expansion`. record the chosen workflow/settings manually; assembly checks that the selected reviews share a recorded workflow version.
 
 ### 8. review open issues and finalize each plan
 
@@ -248,7 +248,7 @@ uv run --locked heat-adaptation-llm-dataset create_review_draft plan_0001 \
   --configuration E+V --run-id run_verify_0007
 ```
 
-replace the example ID with the dataset-building V run. `--configuration` is required; choose `E`, `E+V`, or `C`. omit `--run-id` to use the latest eligible successful run of that configuration. an invalid explicit ID fails without fallback.
+replace the example ID with the dataset-building V run. `--configuration` selects the workflow and is required; choose `E`, `E+V`, or `C`. omit `--run-id` to use its latest eligible successful run. an invalid explicit ID fails without fallback.
 
 edit `data/dataset_building/review_drafts/plan_0001/review_0001/review_draft.json`. check each remaining open issue against the PDF, correct `plan_data`, and mark the issue `resolved` with `resolved_by: expert` and a nonblank `resolution`. keep original issue IDs, origins, descriptions, and types. model-resolved concerns retain their statuses/resolutions; additional concerns can use new expert-origin issues. keep action links valid after merges or removals.
 
@@ -286,7 +286,7 @@ uv run --locked heat-adaptation-llm-dataset build_heat_action_dataset \
 
 replace these paths with exact completed review folders, or their `reviewed_plan.json` files. repeat `--review` once per plan; there is no latest-review default. both original comparison and expansion plans are eligible. duplicate plan IDs or identical original PDFs are rejected.
 
-all selections must use the same E, E+V, or C configuration and recorded workflow version: model/provider settings, prompts, tools, budgets, software-version information, and archived code. E+V checks both linked stages; C includes its workers and shared limits. plan-specific sources, run IDs, timings, and Git observations may differ. see [compatibility details](IMPLEMENTATION.MD#combined-action-datasets--implemented).
+all selections must use the same agent workflow (E, E+V, or C) and recorded settings/code version: models/providers, prompts, tools, budgets, software-version information, and archived code. E+V checks both linked stages; C includes its workers and shared limits. plan-specific sources, run IDs, timings, and Git observations may differ. see [compatibility details](IMPLEMENTATION.MD#combined-action-datasets--implemented).
 
 each build creates `data/dataset_building/heat_action_datasets/dataset_NNNN/`:
 

@@ -2,7 +2,7 @@
 
 Dated decisions, changes, failures, and findings from development. Entries describe the setup and evidence at the time. Current study methods and commands are in [DESIGN.md](DESIGN.md), [README.md](README.md), and [IMPLEMENTATION.MD](IMPLEMENTATION.MD).
 
-[2026-11-18](#2026-11-18) · [2026-11-19](#2026-11-19) · [2026-11-20](#2026-11-20) · [2026-11-21](#2026-11-21) · [2026-11-22](#2026-11-22) · [2026-11-23](#2026-11-23) · [2026-11-24](#2026-11-24) · [2026-11-25](#2026-11-25)
+[2026-11-18](#2026-11-18) · [2026-11-19](#2026-11-19) · [2026-11-20](#2026-11-20) · [2026-11-21](#2026-11-21) · [2026-11-22](#2026-11-22) · [2026-11-23](#2026-11-23) · [2026-11-24](#2026-11-24) · [2026-11-25](#2026-11-25) · [2026-11-29](#2026-11-29)
 
 <details>
 <summary>Categories and entry template</summary>
@@ -314,7 +314,7 @@ Related changes on the same date are grouped below. Historical labels, settings,
 </details>
 
 <a id="2026-11-25"></a>
-<details open>
+<details>
 <summary><strong>2026-11-25</strong> — data storage, dataset building, and validation (7 entries)</summary>
 
 ### 2026-11-25 — Simplify assessment interfaces and reporting formats
@@ -379,5 +379,20 @@ Related changes on the same date are grouped below. Historical labels, settings,
 - **Reason:** Make file consistency and completion checks easier to understand and rerun without editing data or creating versions.
 - **Observed result:** The code pass completed with all 2,994 tests passing, including 28 new regression cases, and 11 OCR dependency warnings. All 25 historical runs loaded unchanged; all 9,697 research files and the registry were preserved. No live model requests were made. Documentation checks passed for 119 local links/anchors, 24 README commands, and three field tables; all 40 earlier events are retained in 32 grouped entries.
 - **Remaining questions:** Current live settings, real-plan review/assembly, and final study outcomes are **Not yet tested**. Instruction export/fine-tuning remain deferred.
+
+</details>
+
+<a id="2026-11-29"></a>
+<details open>
+<summary><strong>2026-11-29</strong> — agent workflow terminology (1 entry)</summary>
+
+### 2026-11-29 — Clarify agent workflows and multi-agent roles
+
+- **Category:** Research / Process
+- **Problem:** Configuration blurred workflow structure with settings, and the multi-agent roles were easy to miss.
+- **Decision/change:** Use agent workflow for E/E+V/C and configuration/settings for models, prompts, tools, and budgets. Describe E as single-agent extraction, E+V as sequential two-agent extraction/verification, and C as coordinator-led multi-agent collaboration. Update the guides, diagram, links, and research objective; retain existing CLI/JSON/CSV names and historical entries.
+- **Reason:** Make the comparison and agent roles clearer while preserving study rules and interfaces. E+V and C both use multiple agents with different interaction patterns.
+- **Observed result:** Checks passed for 120 local links/anchors, 24 README commands, three schema field tables, and Markdown structure. All 33 earlier entries were preserved. Code, settings, and research data are unchanged.
+- **Remaining questions:** None for the terminology change. Real-plan pilots and expert assessment remain pending; this edit supplies no new quality findings.
 
 </details>

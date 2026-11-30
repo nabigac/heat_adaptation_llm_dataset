@@ -74,7 +74,7 @@ read -r -s HF_TOKEN
 export HF_TOKEN
 ```
 
-run model commands in that terminal. the program reads the environment; it does not load `.env` automatically or save authentication headers.
+run model commands in that terminal. the program reads the environment. it does not load `.env` automatically or save authentication headers.
 
 when changing models, hosting, or generation schemas, use the [compatibility diagnostics](IMPLEMENTATION.MD#compatibility-diagnostics). the separate [coordination diagnostic](IMPLEMENTATION.MD#coordination-diagnostic) checks GLM with controlled workers. both make paid requests and are separate from study runs.
 
@@ -98,9 +98,9 @@ uv run --locked heat-adaptation-llm-dataset prepare_plan plan_0001
 uv run --locked heat-adaptation-llm-dataset list_plans
 ```
 
-keep the supplied PDF outside `data/source_pdfs/`; registration preserves a copy and assigns its ID. identical PDFs reuse the same ID. the `--study-set` flag defaults to `comparison` for new plans; use `expansion` for later dataset building beyond the ten plans.
+keep the supplied PDF outside `data/source_pdfs/`. registration preserves a copy and assigns its ID. identical PDFs reuse the same ID. the `--study-set` flag defaults to `comparison` for new plans. use `expansion` for later dataset building beyond the ten plans.
 
-preparation uses native text and selective OCR; `--no-ocr` skips recognition. check the PDF when status is `ready_with_gaps`, and investigate `failed` before extraction. `ready` means automatic checks passed, with source accuracy still requiring review.
+preparation uses native text and selective OCR. `--no-ocr` skips recognition. check the PDF when status is `ready_with_gaps`, and investigate `failed` before extraction. `ready` means automatic checks passed, with source accuracy still requiring review.
 
 ### 2. run E, E+V, and C workflows
 
@@ -123,11 +123,11 @@ uv run --locked heat-adaptation-llm-dataset run_collaboration_workflow plan_0001
   --purpose comparison
 ```
 
-replace example run IDs with those printed by your commands. V uses the selected E and its preparation; C reads the prepared plan independently. `list_profiles` shows available model profiles and settings.
+replace example run IDs with those printed by your commands. V uses the selected E and its preparation. C reads the prepared plan independently. `list_profiles` shows available model profiles and settings.
 
-each run gets a new folder. `extracted_dataset.json` contains accepted plan metadata, actions, and issues; `run_details.json` records execution settings, status, measurements, and source links. failed attempts retain run details and available evidence without an accepted dataset. to retry a failed run, add `--retry-of-run-id <failed_run_id>` and keep the same `--purpose`.
+each run gets a new folder. `extracted_dataset.json` contains accepted plan metadata, actions, and issues. `run_details.json` records execution settings, status, measurements, and source links. failed attempts retain run details and available evidence without an accepted dataset. to retry a failed run, add `--retry-of-run-id <failed_run_id>` and keep the same `--purpose`.
 
-the `--purpose` flag defaults to `comparison`; change it to `dataset_building` when building the final heat adaptation dataset. E and V must use the same purpose.
+the `--purpose` flag defaults to `comparison`. change it to `dataset_building` when building the final heat adaptation dataset. E and V must use the same purpose.
 
 each workflow has a 90-minute ceiling with 30 minutes reserved for the final answer. E+V shares its allowance between E and V. see the [settings table](IMPLEMENTATION.MD#current-configuration-settings) for request, tool, token, and time limits.
 
@@ -194,9 +194,9 @@ a new `data/comparison/assessments/<plan_id>/assessment_NNNN/` contains:
 
 | file | what to do |
 | --- | --- |
-| `metadata.json` | generated selections, fingerprints, notes, and instructions; read before editing CSVs. |
-| `action_scores.csv` | match reference actions to extracted record IDs; enter 0/0.5/1 scores and reasons. |
-| `extracted_action_review.csv` | confirm action groups using `action_group_id` and their original `extracted_action_ids`; enter support/evidence judgments and reasons. |
+| `metadata.json` | generated selections, fingerprints, notes, and instructions. read before editing CSVs. |
+| `action_scores.csv` | match reference actions to extracted record IDs. enter 0/0.5/1 scores and reasons. |
+| `extracted_action_review.csv` | confirm action groups using `action_group_id` and their original `extracted_action_ids`. enter support/evidence judgments and reasons. |
 | `verifier_resolutions.csv` | confirm whether V resolved every concern in each eligible E issue. |
 
 judgment cells start blank. combine split/duplicate extracted records and separate bundled actions before judging them. IDs are local to each dataset. grouping and judgments remain expert work.
@@ -210,7 +210,7 @@ uv run --locked heat-adaptation-llm-dataset calculate_metrics plan_0001 \
   --assessment-id assessment_0001 --require-complete
 ```
 
-validation checks inputs, CSV fields/links, copied context, and coverage. `--require-complete` requires settled manual review; omit it to inspect valid partial assessments. pending judgments remain `null`, missing measurements are unavailable, and zero-denominator percentages are not applicable.
+validation checks inputs, CSV fields/links, copied context, and coverage. `--require-complete` requires settled manual review. omit it to inspect valid partial assessments. pending judgments remain `null`, missing measurements are unavailable, and zero-denominator percentages are not applicable.
 
 calculation saves a new `metrics_NNNN/` containing `results.json`, `summary.csv`, exact assessment inputs, and code snapshots. it preserves earlier calculations and makes no model/OCR calls.
 
@@ -237,7 +237,7 @@ uv run --locked heat-adaptation-llm-dataset create_dataset_for_review plan_0001 
   --workflow E+V --run-id run_verify_0007
 ```
 
-`--workflow` selects `E`, `E+V`, or `C`; replace the example run ID with yours. omit `--run-id` to use the latest eligible successful run.
+`--workflow` selects `E`, `E+V`, or `C`. replace the example run ID with yours. omit `--run-id` to use the latest eligible successful run.
 
 read the generated `review_setup.json`, then edit `data/dataset_building/datasets_for_review/plan_0001/review_0001/dataset_for_review.json`. source copies are preserved under `inputs/`. review remaining open issues against the PDF and correct `plan_data`. record `issue_status: resolved`, `resolved_by: expert`, and a `resolution` explaining each decision. preserve original issue IDs and model-resolved decisions. then validate and finalize:
 

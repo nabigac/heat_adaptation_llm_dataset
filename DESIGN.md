@@ -141,13 +141,11 @@ Execution failures are retried with unchanged settings. **Any change to the stud
 
 #### Budgets, processing, and preservation
 
-Each workflow has a 90-minute time limit, with 30 minutes reserved for producing the final answer. E+V shares the first 60 minutes between E's complete execution and V's investigation. E must finish within that allowance to leave time for V. C shares its limits across the coordinator and workers. Equal time limits do not mean equal amounts of model work. [Implementation settings](IMPLEMENTATION.MD#current-configuration-settings) define the other limits.
+Each workflow has a 90-minute limit, including 30 minutes reserved for the final answer. E+V shares its allowance between E and V, and C across its coordinator and workers. Equal time limits do not mean equal amounts of model work.
 
-Successful execution means the program's format and execution checks have passed. Experts still judge whether the extracted data are accurate and complete.
+All extracted datasets receive the same citation checks. Automatic citation corrections are limited to unambiguous page-number errors and preserve quotation wording. Uncertain or unmatched quotations remain flagged.
 
-The same quotation-location checks apply to all extracted datasets. A single-page citation is corrected only if the full quotation is absent from the cited readable page and appears on exactly one other available page. Differences in spacing are allowed when locating a quotation, but its wording and punctuation are unchanged. Uncertain locations and unmatched quotations remain flagged.
-
-When saving a successful run or reading it later, Python checks that the extracted dataset matches the saved final answer and that the code files saved with the run have not changed. For C, it also checks that the saved inputs match the recorded plan and settings. These checks confirm that the saved files agree, whereas experts assess the accuracy of the extracted data.
+Run settings, extracted datasets, and supporting records are preserved to keep the comparison traceable. Automated checks confirm file consistency, whereas experts assess accuracy and completeness. The [implementation guide](IMPLEMENTATION.MD) provides detailed limits and checking rules.
 
 ## 4. Evaluation
 
@@ -185,17 +183,11 @@ Comparison assessments use only datasets from successful runs marked `purpose: c
 
 ### Analysis and limitations
 
-For each plan, the analysis subtracts E's measure from E+V's, and E+V's from C's. Per-plan percentages and these differences are then averaged across plans, with each plan given equal weight. A comparison uses only plans with both required measures available. Reports cover all ten plans, include the counts and totals used in the calculations, and identify which plans contribute to each measure or are excluded.
+Results compare E+V with E and C with E+V within each plan. Per-plan percentages and within-plan differences are averaged with equal weight per plan. Paired comparisons include only plans with both measures available, and reports identify contributing and excluded plans.
 
-Unfinished judgments and missing measurements are recorded as `null`, rather than zero. A percentage is not calculated when the total it would divide by is zero. Processing-time and token totals cover only selected successful runs, excluding retries, replaced runs, PDF preparation, and expert review. Failed attempts remain part of the run history and are not included in the reported metrics.
+Missing judgments or measurements are not treated as zero. Resource totals cover only selected successful runs. [Appendix G](#g-evaluation-measures-and-calculations) provides detailed calculation and reporting rules.
 
-Interpretation will account for:
-
-- The small, selected sample and any plans used for refinement. Results describe the final workflows on these documents.
-- C's extra model, resource limits, and coordination process. Differences in results cannot be attributed to coordination alone.
-- PDF layout or OCR errors, and incomplete information about the hosted models and services.
-- Differences in how experts group and score actions, and possible errors or omissions in the reference dataset.
-- The limited scoring scale, differences in how much detail actions contain, and issue counts that depend on what each model notices.
+Findings describe the ten selected plans, including those used for refinement. Source/OCR errors, expert grouping and scoring, reference errors, differences in action detail, and the limited scoring scale may affect the measures. Issue counts also depend on what models notice. C's extra model and resource limits prevent attributing differences to coordination alone. Undisclosed model and hosting details also limit reproducibility.
 
 ## 5. Post-study dataset building
 

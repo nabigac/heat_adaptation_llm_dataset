@@ -143,7 +143,7 @@ Execution failures are retried with unchanged settings. **Any change to the stud
 
 Each workflow has a 90-minute limit, including 30 minutes reserved for the final answer. E+V shares its allowance between E and V, and C across its coordinator and workers. Equal time limits do not mean equal amounts of model work.
 
-All extracted datasets receive the same citation checks. Automatic citation corrections are limited to unambiguous page-number errors and preserve quotation wording. Uncertain or unmatched quotations remain flagged.
+All extracted datasets receive the same citation checks to identify and correct clear page-reference errors. Automatic citation corrections are limited to unambiguous page-number errors and preserve quotation wording. Uncertain or unmatched quotations remain flagged.
 
 Run settings, extracted datasets, and supporting records are preserved to keep the comparison traceable. Automated checks confirm file consistency, whereas experts assess accuracy and completeness. The [implementation guide](IMPLEMENTATION.MD) provides detailed limits and checking rules.
 
@@ -191,23 +191,17 @@ Findings describe the ten selected plans, including those used for refinement. S
 
 ## 5. Post-study dataset building
 
-Following comparison, one workflow is selected for dataset building. The original ten plans are rerun with `purpose: dataset_building`, and additional plans are processed through the same workflow.
+After comparison, one workflow is selected to build the larger dataset. The original ten plans are rerun and additional plans are processed with `purpose: dataset_building`. The original plans retain `study_set: comparison`, while additions use `study_set: expansion`. E+V uses linked E and V runs with the same purpose.
 
-A plan's study set identifies the group it belongs to. The original ten retain `study_set: comparison`, while additional plans use `study_set: expansion`. Run purpose identifies why a particular execution was made. V requires an E with the same purpose, and retries retain their purpose. These labels determine which runs can be used at each stage without changing the extraction rules. Comparison assessments accept only comparison-purpose runs.
+Expert review addresses **remaining open issues only**. Experts check relevant PDF passages, correct records, and explain each decision. All remaining issues and any new expert concerns must be addressed before finalization. Model-resolved decisions are retained and are not reassessed. This review does not include a full search for missing actions.
 
-Expert review covers **remaining open issues only**. Experts check the relevant PDF passages, correct action data where needed, and explain how each concern was addressed. Every original issue is retained in the review history. Open concerns and newly raised expert concerns require expert resolutions before finalization. Issues already resolved by models keep their statuses and resolutions. When actions are merged or removed, issue links are updated without losing the original concerns. Reviews use `review_scope: open_issues_only`. A full check for missing actions and a recheck of model-resolved issues are outside this review's scope.
-
-| Stage | Saved product |
+| Stage | Purpose |
 | --- | --- |
-| Dataset for review | Editable `dataset_for_review.json`, generated `review_setup.json`, and exact source dataset/run-details copies under `inputs/`. |
-| Expert-reviewed dataset | Clean `metadata`/`actions`, a separate `completed_review_details.json`, and exact draft/run copies. |
-| Heat adaptation action dataset | `heat_action_dataset.json` with one entry per plan. `dataset_build_details.json` and preserved review copies identify its inputs and workflow. |
+| Dataset for review | Editable copy of a successful dataset-building extraction. |
+| Expert-reviewed dataset | Plan metadata and actions after all review issues have been addressed. |
+| Heat adaptation action dataset | Combined expert-reviewed datasets from the selected workflow. |
 
-`finalize_reviewed_dataset` confirms that all issues have been addressed before saving the clean expert-reviewed dataset. Issue history is kept separately. `build_heat_action_dataset` combines explicitly selected, completed reviewed datasets. It rejects repeated plan IDs or duplicate PDFs and checks that all included datasets were produced with the same workflow, model/provider settings, prompts, tools, limits, recorded software versions, and saved code. E+V includes both its linked E and V runs, and C includes its workers. These records cannot verify model or hosting details that the provider does not disclose.
-
-Expert-reviewed datasets and the combined heat adaptation action dataset contain **no issue objects**. Separate review records retain the decisions and any limits in the source information. Further edits start a new draft, and each combined build saves a new version. The commands `validate_reviewed_dataset` and `validate_heat_action_dataset` check saved datasets and supporting files without changing them or supplying expert judgments.
-
-Comparison work uses `data/comparison/`. Drafts, expert-reviewed datasets, and combined versions use `data/dataset_building/`. PDFs, preparations, and model runs are shared across stages. The core software path is implemented. Real-plan pilots and study execution remain. Instruction export and fine-tuning are deferred. The [dataset-building commands](README.md#7-build-the-full-heat-adaptation-action-dataset) describe the implementation.
+Expert-reviewed and combined datasets contain **no issue objects**. Review decisions and source evidence are retained separately. Combining datasets requires one reviewed version per plan, no duplicate PDFs, and the same recorded workflow, settings, and code and software versions. Further edits start a new draft, and each combined dataset is saved as a new version. The [dataset-building commands](README.md#7-build-the-full-heat-adaptation-action-dataset) describe the implementation.
 
 ## Appendix: dataset, coding rules, and evaluation
 

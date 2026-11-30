@@ -4,6 +4,8 @@ Saved runners use controlled HTTP/MCP replies. These cases check purpose,
 provenance, and selection boundaries, not scientific extraction quality.
 """
 
+from saved_json import read_json_file, write_json_file
+
 import asyncio
 from copy import deepcopy
 from dataclasses import asdict
@@ -18,6 +20,7 @@ import cli
 from collaboration_contracts import build_collaboration_input
 import collaboration_storage
 import metrics
+import run_files
 import storage
 import validation
 from test_agent_loop import PLAN_ID, SOURCE, PROFILE, answer, message, project, scripted
@@ -45,13 +48,13 @@ def membership(root, study_set):
 def verifier_profile(project):
     """Add V's profile without first creating a comparison E run."""
     path = project / "configs/profiles.json"
-    config = json.loads(path.read_text())
+    config = read_json_file(path)
     profile = deepcopy(config["profiles"][0])
     profile.update(name=V_PROFILE, stage="verifier", context_limit=131072)
     profile["model"]["name"] = V_MODEL
     profile["prompt_paths"][-1] = "prompts/verifier.md"
     config["profiles"].append(profile)
-    path.write_text(json.dumps(config))
+    write_json_file(path, config)
     (project / "prompts/verifier.md").write_text("Fictional verifier instructions.\n")
 
 
@@ -80,10 +83,10 @@ def test_saved_dataset_e_and_v_share_purpose_without_changing_prompts(
         purpose=BUILDING, input_run_id=e.record["run_id"], _transport=scripted.transport))
     assert v.record["status"] == "succeeded", v.record["error"]
     assert e.record["purpose"] == v.record["purpose"] == BUILDING
-    assert storage.load_run_record(project, v.record_path) == v.record
+    assert storage.load_run_record(project, v.run_details_path) == v.record
     assert storage.load_registry(project)["plans"][0]["study_set"] == study_set
-    saved_input = json.loads((project / v.record_path).with_name("artifacts").joinpath("verifier_input.json").read_text())
-    assert saved_input["input_run"] == e.record and saved_input["purpose"] == BUILDING
+    saved_input = read_json_file((project / v.run_details_path).with_name("artifacts").joinpath("verifier_input.json"))
+    assert saved_input["input_extracted_dataset"] == {key:e.record[key] for key in ("plan_data", "plan_issues")} and saved_input["purpose"] == BUILDING
     assert all((project / path).read_bytes() == raw for path, raw in before.items())
 
 
@@ -97,7 +100,7 @@ def test_saved_dataset_c_uses_the_same_source_and_prompts(ready, study_set):
     saved = run_c(ready, purpose=BUILDING)
     assert saved.record["status"] == "succeeded", saved.record["error"]
     assert saved.record["purpose"] == BUILDING
-    assert storage.load_run_record(ready.root, saved.record_path) == saved.record
+    assert storage.load_run_record(ready.root, saved.run_details_path) == saved.record
     assert all((ready.root / path).read_bytes() == raw for path, raw in before.items())
 
 
@@ -124,12 +127,12 @@ def test_c_storage_rejects_a_cross_purpose_retry(ready, boundary):
     ready.http = ModelHTTP(ready.http.answer)
     if boundary == "load":
         second = run_c(ready, retry_of_run_id=first.record["run_id"])
-        file = ready.root / second.record_path
-        record = json.loads(file.read_text())
+        file = ready.root / second.run_details_path
+        record = read_json_file(file)
         record["purpose"] = BUILDING
-        file.write_text(json.dumps(record))
+        write_json_file(file, record)
         with pytest.raises(ValueError, match="purpose"):
-            storage.load_run_record(ready.root, second.record_path)
+            storage.load_run_record(ready.root, second.run_details_path)
     else:
         record = deepcopy(first.record)
         record.update(run_id="run_collaboration_0002", status="running", purpose=BUILDING,
@@ -158,15 +161,15 @@ def test_extractor_retry_cannot_change_its_original_purpose(project, run_record,
 
 def dataset_outputs(root):
     """Add newer, valid dataset-building outputs beside the comparison set."""
-    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/output.json")
-    v = storage.load_run_record(root, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
+    v = storage.load_run_record(root, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     e["purpose"] = v["purpose"] = BUILDING
     publish(root, e, "extractor", 2)
     publish(root, v, "verifier", 2, input_run_id="run_extract_0002")
     c = clone_c(root, 2)
     c["purpose"] = BUILDING
-    file = root / f"runs/{PLAN_ID}/run_collaboration_0002/output.json"
-    file.write_text(json.dumps(c))
+    file = root / f"runs/{PLAN_ID}/run_collaboration_0002/run_details.json"
+    write_json_file(file, c)
     storage.load_run_record(root, file.relative_to(root).as_posix())
     return {"extractor_run_id": "run_extract_0002", "verifier_run_id": "run_verify_0002",
             "collaboration_run_id": "run_collaboration_0002"}
@@ -195,13 +198,13 @@ def test_saved_assessment_and_metrics_cannot_be_rebound_to_dataset_outputs(study
     finish(study, path)
     dataset_outputs(study)
     file = study / path / "metadata.json"
-    data = json.loads(file.read_text())
+    data = read_json_file(file)
     # Build a correctly fingerprinted source pointer: rejection must come from
     # the purpose boundary, even when the new files and hashes are intact.
-    record_path = f"runs/{PLAN_ID}/run_collaboration_0002/output.json"
-    data["runs"]["C"] = {"run_id": "run_collaboration_0002", "record_path": record_path,
-        "record_sha256": assessments._fingerprint((study / record_path).read_bytes()), "selected_via": "explicit"}
-    file.write_text(json.dumps(data))
+    run_details_path = f"runs/{PLAN_ID}/run_collaboration_0002/run_details.json"
+    data["runs"]["C"] = {"run_id": "run_collaboration_0002",
+        **run_files.identity(study, storage.load_run_record(study, run_details_path)), "selected_via": "explicit"}
+    write_json_file(file, data)
     report = assessment_validation.validate_assessment(study, PLAN_ID, "assessment_0001")
     assert not report.valid and any("comparison" in item.message for item in report.problems)
     before = snapshot(study)
@@ -212,10 +215,10 @@ def test_saved_assessment_and_metrics_cannot_be_rebound_to_dataset_outputs(study
 
 def test_saved_verifier_rejects_a_cross_purpose_parent_when_loaded(study):
     dataset_outputs(study)
-    file = study / f"runs/{PLAN_ID}/run_verify_0002/output.json"
-    record = json.loads(file.read_text())
+    file = study / f"runs/{PLAN_ID}/run_verify_0002/run_details.json"
+    record = read_json_file(file)
     record["purpose"] = "comparison"
-    file.write_text(json.dumps(record))
+    write_json_file(file, record)
     with pytest.raises(ValueError, match="purposes must match"):
         storage.load_run_record(study, file.relative_to(study).as_posix())
 
@@ -224,7 +227,7 @@ def test_expansion_cli_requires_explicit_dataset_purpose_and_saves_matching_e_v(
     project, verifier_profile, scripted, facts, connected_cli, connected_verifier_cli, run_record, capsys,
 ):
     membership(project, "expansion")
-    extract = ["run_extract_mode", PLAN_ID, "--source-path", SOURCE, "--profile", PROFILE,
+    extract = ["run_extraction_workflow", PLAN_ID, "--source-path", SOURCE, "--profile", PROFILE,
                "--project-root", str(project)]
     before = snapshot(project)
     assert cli.main(extract) == 1
@@ -232,18 +235,18 @@ def test_expansion_cli_requires_explicit_dataset_purpose_and_saves_matching_e_v(
     assert snapshot(project) == before and not scripted.requests
     scripted.replies = [message(agents.FINAL_READY_SIGNAL), message(answer(run_record))]
     assert cli.main([*extract, "--purpose", BUILDING]) == 0
-    e = storage.load_run_record(project, f"runs/{PLAN_ID}/run_extract_0001/output.json")
+    e = storage.load_run_record(project, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
     prepare_replies(scripted, {key: deepcopy(e[key]) for key in ("plan_data", "plan_issues")})
-    assert cli.main(["run_verify_mode", PLAN_ID, "--profile", V_PROFILE, "--purpose", BUILDING,
+    assert cli.main(["run_verification_workflow", PLAN_ID, "--profile", V_PROFILE, "--purpose", BUILDING,
                      "--project-root", str(project)]) == 0
-    v = storage.load_run_record(project, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    v = storage.load_run_record(project, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     assert e["purpose"] == v["purpose"] == BUILDING and v["input_run_id"] == e["run_id"]
 
 
 @pytest.mark.parametrize("command,flags", [
-    ("run_extract_mode", ["--source-path", SOURCE, "--profile", PROFILE]),
-    ("run_verify_mode", ["--profile", V_PROFILE]),
-    ("run_collaboration_mode", ["--source-path", SOURCE]),
+    ("run_extraction_workflow", ["--source-path", SOURCE, "--profile", PROFILE]),
+    ("run_verification_workflow", ["--profile", V_PROFILE]),
+    ("run_collaboration_workflow", ["--source-path", SOURCE]),
 ])
 def test_run_cli_purpose_defaults_and_explicit_choices(command, flags):
     parser = cli._build_parser()

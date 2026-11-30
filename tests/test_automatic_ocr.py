@@ -213,9 +213,9 @@ def test_automatic_ocr_is_selective_and_saves_text_once(
 ) -> None:
     original = (project / mixed_plan["pdf_path"]).read_bytes()
 
-    preparation, record_path = documents.prepare_document(project, mixed_plan["plan_id"])
+    preparation, run_details_path = documents.prepare_document(project, mixed_plan["plan_id"])
 
-    _, pages = storage.load_preparation(project, record_path)
+    _, pages = storage.load_preparation(project, run_details_path)
     assert preparation["settings"]["ocr_enabled"] is True
     assert preparation["settings"]["ocr_engine"] == "easyocr"
     assert preparation["settings"]["ocr_version"] == document_tools.version("easyocr")
@@ -252,9 +252,9 @@ def test_multiple_gap_pages_reuse_one_ocr_reader(
     _write_mixed_pdf(source, gap_pages=2)
     entry = _register(project, source)
 
-    _, record_path = documents.prepare_document(project, entry["plan_id"])
+    _, run_details_path = documents.prepare_document(project, entry["plan_id"])
 
-    _, pages = storage.load_preparation(project, record_path)
+    _, pages = storage.load_preparation(project, run_details_path)
     assert controlled_ocr.loads == 1
     assert len(controlled_ocr.images) == 2
     assert [page["text_source"] for page in pages] == ["native", "native", "ocr", "ocr"]
@@ -265,9 +265,9 @@ def test_ocr_failure_preserves_image_route_and_original_problem(
 ) -> None:
     controlled_ocr.result = document_tools.OcrError("No recognized text in this image")
 
-    preparation, record_path = documents.prepare_document(project, mixed_plan["plan_id"])
+    preparation, run_details_path = documents.prepare_document(project, mixed_plan["plan_id"])
 
-    _, pages = storage.load_preparation(project, record_path)
+    _, pages = storage.load_preparation(project, run_details_path)
     assert preparation["status"] == "ready_with_gaps"
     assert pages[2]["text"] is None and pages[2]["text_source"] is None
     assert pages[2]["image_available"] is True and pages[2]["readable"] is True
@@ -283,9 +283,9 @@ def test_ocr_initialization_failure_is_not_retried_for_every_page(
     entry = _register(project, source)
     controlled_ocr.load_error = document_tools.OcrError("Models unavailable")
 
-    preparation, record_path = documents.prepare_document(project, entry["plan_id"])
+    preparation, run_details_path = documents.prepare_document(project, entry["plan_id"])
 
-    _, pages = storage.load_preparation(project, record_path)
+    _, pages = storage.load_preparation(project, run_details_path)
     assert preparation["status"] == "ready_with_gaps"
     assert controlled_ocr.loads == 1
     assert controlled_ocr.images == []
@@ -300,9 +300,9 @@ def test_render_failure_prevents_ocr_and_remains_failed(
 
     monkeypatch.setattr(documents.PdfPageRenderer, "render_page", fail_render)
 
-    preparation, record_path = documents.prepare_document(project, mixed_plan["plan_id"])
+    preparation, run_details_path = documents.prepare_document(project, mixed_plan["plan_id"])
 
-    _, pages = storage.load_preparation(project, record_path)
+    _, pages = storage.load_preparation(project, run_details_path)
     assert preparation["status"] == "failed"
     assert pages[2]["readable"] is False
     assert controlled_ocr.loads == 0
@@ -356,8 +356,8 @@ def test_cli_enables_selective_ocr_by_default_and_supports_opt_out(
 
     assert cli.main(arguments) == 0
     output = capsys.readouterr()
-    record_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
-    preparation, pages = storage.load_preparation(project, record_path)
+    run_details_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
+    preparation, pages = storage.load_preparation(project, run_details_path)
     assert preparation["settings"]["ocr_enabled"] is enabled
     assert pages[2]["text_source"] == ("ocr" if enabled else None)
     assert controlled_ocr.loads == (1 if enabled else 0)
@@ -408,9 +408,9 @@ def test_real_ocr_recovers_known_text_from_an_image_only_pdf(project: Path, tmp_
     entry = _register(project, source)
     original = source.read_bytes()
 
-    preparation, record_path = documents.prepare_document(project, entry["plan_id"])
+    preparation, run_details_path = documents.prepare_document(project, entry["plan_id"])
 
-    _, pages = storage.load_preparation(project, record_path)
+    _, pages = storage.load_preparation(project, run_details_path)
     assert preparation["status"] == "ready_with_gaps"
     assert pages[0]["text_source"] == "ocr"
     assert " ".join(pages[0]["text"].split()).upper() == expected

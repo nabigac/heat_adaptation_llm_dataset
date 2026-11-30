@@ -1,5 +1,7 @@
 """Assemble fictional saved reviews, checking provenance rather than quality."""
 
+from saved_json import verifier_snapshot, read_json_file, write_json_file
+
 from copy import deepcopy
 import hashlib
 import json
@@ -30,11 +32,11 @@ def pair(building):
     return building, second
 
 
-def complete(root, plan_id=PLAN_ID, configuration="E"):
-    folder = plan_reviews.create_review_draft(root, plan_id, configuration=configuration)
+def complete(root, plan_id=PLAN_ID, workflow="E"):
+    folder = plan_reviews.create_dataset_for_review(root, plan_id, workflow=workflow)
     finish(root, folder)
     review_id = folder.rsplit("/", 1)[1]
-    return plan_reviews.finalize_reviewed_plan(root, plan_id, review_id)
+    return plan_reviews.finalize_reviewed_dataset(root, plan_id, review_id)
 
 
 def update_run(root, plan_id, stage, change):
@@ -44,45 +46,44 @@ def update_run(root, plan_id, stage, change):
     assembly boundary, not a deliberately broken source-run record.
     """
     prefixes = {"E": "run_extract", "V": "run_verify", "C": "run_collaboration"}
-    file = root / f"runs/{plan_id}/{prefixes[stage]}_0002/output.json"
-    record = json.loads(file.read_text())
+    file = root / f"runs/{plan_id}/{prefixes[stage]}_0002/run_details.json"
+    record = read_json_file(file)
     change(record)
-    file.write_text(json.dumps(record))
+    write_json_file(file, record)
     if stage == "E":
         for saved in (root / f"runs/{plan_id}").glob("run_verify_*/artifacts/verifier_input.json"):
-            data = json.loads(saved.read_text())
-            baseline = root / f"runs/{plan_id}/{data['input_run_id']}/output.json"
-            data["input_run"] = json.loads(baseline.read_text())
-            data["input_run_fingerprint"] = hashlib.sha256(baseline.read_bytes()).hexdigest()
-            saved.write_text(json.dumps(data))
+            data = read_json_file(saved)
+            baseline = root / f"runs/{plan_id}/{data['input_run_id']}/run_details.json"
+            data.update(verifier_snapshot(baseline))
+            write_json_file(saved, data)
     elif stage == "C":
         saved = file.parent / "artifacts/collaboration_input.json"
-        data = json.loads(saved.read_text())
+        data = read_json_file(saved)
         data["packet"]["configuration"] = deepcopy(record["settings"]["configuration"])
         data["packet"]["profiles"] = deepcopy(record["settings"]["profiles"])
-        saved.write_text(json.dumps(data))
+        write_json_file(saved, data)
         record["budget"]["limits"] = deepcopy(record["settings"]["configuration"]["limits"])
-        file.write_text(json.dumps(record))
+        write_json_file(file, record)
     storage.load_run_record(root, file.relative_to(root).as_posix())
 
 
-@pytest.mark.parametrize("configuration", ["E", "E+V", "C"])
-def test_builds_mixed_sample_membership_from_exact_completed_reviews(pair, configuration, monkeypatch):
+@pytest.mark.parametrize("workflow", ["E", "E+V", "C"])
+def test_builds_mixed_sample_membership_from_exact_completed_reviews(pair, workflow, monkeypatch):
     root, second = pair
     monkeypatch.delenv("HF_TOKEN", raising=False)
-    first_path = complete(root, configuration=configuration)
-    second_path = complete(root, second, configuration)
+    first_path = complete(root, workflow=workflow)
+    second_path = complete(root, second, workflow)
     before = snapshot(root)
-    folder = datasets.build_heat_action_dataset(root, [second_path + "/reviewed_plan.json", first_path])
+    folder = datasets.build_heat_action_dataset(root, [second_path + "/expert_reviewed_dataset.json", first_path])
     data, contents = datasets.load_heat_action_dataset(root, folder)
     assert folder.endswith("dataset_0001")
-    assert contents["configuration"] == configuration
+    assert contents["workflow"] == workflow
     assert contents["review_scope"] == "open_issues_only"
     assert contents["dataset"]["plan_count"] == 2
     assert [p["plan_id"] for p in data["plans"]] == [PLAN_ID, second]
     for product, path in zip(data["plans"], [first_path, second_path]):
         assert set(product) == {"plan_id", "metadata", "actions"}
-        assert {k: v for k, v in product.items() if k != "plan_id"} == json.loads((root / path / "reviewed_plan.json").read_text())
+        assert {k: v for k, v in product.items() if k != "plan_id"} == read_json_file(root / path / "expert_reviewed_dataset.json")
         selection = next(p for p in contents["plans"] if p["plan_id"] == product["plan_id"])
         for name in datasets.REVIEW_FILES:
             assert (root / folder / "inputs" / product["plan_id"] / selection["review_id"] / name).read_bytes() == before[path + "/" + name]
@@ -90,17 +91,17 @@ def test_builds_mixed_sample_membership_from_exact_completed_reviews(pair, confi
     assert data["plans"][0]["actions"][0]["action_id"] == data["plans"][1]["actions"][0]["action_id"]
     assert not datasets._schema(data, "heat_action_dataset")
     assert all((root / name).read_bytes() == raw for name, raw in before.items())
-    assert [s["stage"] for s in contents["workflow"]["stages"]] == {
+    assert [s["stage"] for s in contents["workflow_definition"]["stages"]] == {
         "E": ["extractor"], "E+V": ["extractor", "verifier"], "C": ["collaboration"],
-    }[configuration]
+    }[workflow]
 
 
 @pytest.mark.parametrize("other", ["E+V", "C"])
-def test_different_configurations_cannot_be_combined(pair, other):
+def test_different_workflows_cannot_be_combined(pair, other):
     root, second = pair
     paths = [complete(root), complete(root, second, other)]
     before = snapshot(root)
-    with pytest.raises(ValueError, match="same configuration"):
+    with pytest.raises(ValueError, match="same workflow"):
         datasets.build_heat_action_dataset(root, paths)
     assert snapshot(root) == before
 
@@ -110,12 +111,12 @@ def test_recorded_workflow_differences_are_rejected(pair, field):
     root, second = pair
     if field == "code":
         folder = root / f"runs/{second}/run_extract_0002/artifacts"
-        manifest = json.loads((folder / "code_fingerprints.json").read_text())
+        manifest = read_json_file(folder / "code_fingerprints.json")
         name = next(iter(manifest["sha256"]))
         file = folder / "code" / name
         file.write_bytes(file.read_bytes() + b"\n# fictional changed implementation\n")
         manifest["sha256"][name] = hashlib.sha256(file.read_bytes()).hexdigest()
-        (folder / "code_fingerprints.json").write_text(json.dumps(manifest))
+        write_json_file(folder / "code_fingerprints.json", manifest)
     else:
         def change(record):
             settings = record["settings"]
@@ -141,7 +142,7 @@ def test_e_v_consistency_checks_both_the_extractor_and_verifier(pair, stage):
     root, second = pair
     def change(record): record["settings"]["prompt_texts"][0] += "\nChanged stage instruction."
     update_run(root, second, stage, change)
-    paths = [complete(root, configuration="E+V"), complete(root, second, "E+V")]
+    paths = [complete(root, workflow="E+V"), complete(root, second, "E+V")]
     with pytest.raises(ValueError, match="different recorded workflow version"):
         datasets.build_heat_action_dataset(root, paths)
 
@@ -155,12 +156,12 @@ def test_c_consistency_includes_workers_and_shared_limits(pair, field):
                 record["settings"]["profiles"][actor]["prompt_texts"][0] += "\nChanged worker instruction."
         else: record["settings"]["configuration"]["limits"]["max_model_requests"] += 1
     update_run(root, second, "C", change)
-    paths = [complete(root, configuration="C"), complete(root, second, "C")]
+    paths = [complete(root, workflow="C"), complete(root, second, "C")]
     with pytest.raises(ValueError, match="different recorded workflow version"):
         datasets.build_heat_action_dataset(root, paths)
 
 
-def test_run_identity_timing_and_git_observations_do_not_define_configuration(pair):
+def test_run_identity_timing_and_git_observations_do_not_define_workflow(pair):
     root, second = pair
     def change(record):
         env = record["settings"]["environment"]
@@ -175,7 +176,7 @@ def test_run_identity_timing_and_git_observations_do_not_define_configuration(pa
 @pytest.mark.parametrize("variant", ["same_path", "file_alias", "different_review"])
 def test_duplicate_plan_is_rejected_even_for_different_review_versions(building, variant):
     path = complete(building)
-    other = path if variant == "same_path" else path + "/reviewed_plan.json" if variant == "file_alias" else complete(building)
+    other = path if variant == "same_path" else path + "/expert_reviewed_dataset.json" if variant == "file_alias" else complete(building)
     before = snapshot(building)
     with pytest.raises(ValueError, match="duplicate plans"):
         datasets.build_heat_action_dataset(building, [path, other])
@@ -218,7 +219,7 @@ def test_ten_plan_dataset_contains_every_explicit_review_once(building):
     assert contents["dataset"]["action_count"] == sum(len(p["actions"]) for p in data["plans"])
 
 
-@pytest.mark.parametrize("value", [None, [], "a-folder", ["../review_0001"], ["data/dataset_building/review_drafts/plan_0099/review_0001"], ["data/dataset_building/reviewed_plans/plan_0099/review_0000"], [42]])
+@pytest.mark.parametrize("value", [None, [], "a-folder", ["../review_0001"], ["data/dataset_building/datasets_for_review/plan_0099/review_0001"], ["data/dataset_building/expert_reviewed_datasets/plan_0099/review_0000"], [42]])
 def test_invalid_selections_create_no_files(building, value):
     before = snapshot(building)
     with pytest.raises(ValueError):
@@ -230,16 +231,16 @@ def test_invalid_selections_create_no_files(building, value):
 def test_only_complete_consistent_reviews_are_eligible(building, damage):
     path = complete(building)
     folder = building / path
-    if damage == "missing_record": (folder / "review_record.json").unlink()
-    elif damage == "missing_source": (folder / "source_run.json").unlink()
+    if damage == "missing_record": (folder / "completed_review_details.json").unlink()
+    elif damage == "missing_source": (folder / "inputs/inputs/run_details.json").unlink()
     else:
-        name = "review_draft.json" if damage == "open_issue" else "reviewed_plan.json" if damage == "data_issue_object" else "source_run.json" if damage == "wrong_source_purpose" else "review_record.json"
-        data = json.loads((folder / name).read_text())
+        name = "inputs/dataset_for_review.json" if damage == "open_issue" else "expert_reviewed_dataset.json" if damage == "data_issue_object" else "inputs/inputs/run_details.json" if damage == "wrong_source_purpose" else "completed_review_details.json"
+        data = read_json_file(folder / name)
         if damage == "open_issue": data["plan_issues"]["issues"][0].update(issue_status="open", resolved_by=None, resolution=None)
         elif damage == "data_issue_object": data["plan_issues"] = {"issues": []}
         elif damage == "wrong_source_purpose": data["purpose"] = "comparison"
         else: data["review_scope"] = "full_audit"
-        (folder / name).write_text(json.dumps(data))
+        write_json_file(folder / name, data)
     before = snapshot(building)
     with pytest.raises((ValueError, OSError)):
         datasets.build_heat_action_dataset(building, [path])
@@ -251,11 +252,11 @@ def test_versions_preserve_prior_review_selections_and_survive_later_live_edits(
     original = datasets.build_heat_action_dataset(building, [first])
     expected = datasets.load_heat_action_dataset(building, original)
     before = snapshot(building / original)
-    draft = plan_reviews.create_review_draft(building, PLAN_ID, configuration="E")
+    draft = plan_reviews.create_dataset_for_review(building, PLAN_ID, workflow="E")
     data = finish(building, draft)
     data["plan_data"]["actions"][0]["action"] = "Expert corrected activity detail."
-    (building / draft / "review_draft.json").write_text(json.dumps(data))
-    latest = plan_reviews.finalize_reviewed_plan(building, PLAN_ID, "review_0002")
+    write_json_file(building / draft / "dataset_for_review.json", data)
+    latest = plan_reviews.finalize_reviewed_dataset(building, PLAN_ID, "review_0002")
     second = datasets.build_heat_action_dataset(building, [latest])
     assert second.endswith("dataset_0002")
     assert snapshot(building / original) == before
@@ -274,12 +275,12 @@ def test_input_order_is_deterministic_and_explicit_old_versions_do_not_use_lates
     one, one_contents = datasets.load_heat_action_dataset(root, first)
     two, two_contents = datasets.load_heat_action_dataset(root, second_dataset)
     assert one == two
-    assert one_contents["workflow_sha256"] == two_contents["workflow_sha256"]
+    assert one_contents["workflow_definition_sha256"] == two_contents["workflow_definition_sha256"]
     assert one_contents["plans"] == two_contents["plans"]
     assert all(item["review_id"] == "review_0001" for item in one_contents["plans"])
 
 
-@pytest.mark.parametrize("target", ["reviewed_plan.json", "dataset_assembly.py", "heat_action_dataset.json", "dataset_contents.json"])
+@pytest.mark.parametrize("target", ["expert_reviewed_dataset.json", "dataset_assembly.py", "heat_action_dataset.json", "dataset_build_details.json"])
 def test_failed_publication_has_no_completion_marker_and_reserves_version(building, monkeypatch, target):
     path = complete(building)
     original = storage._publish_new_bytes
@@ -290,7 +291,7 @@ def test_failed_publication_has_no_completion_marker_and_reserves_version(buildi
     with pytest.raises(OSError, match="Controlled"):
         datasets.build_heat_action_dataset(building, [path])
     folder = datasets.ROOT + "/dataset_0001"
-    assert not (building / folder / "dataset_contents.json").exists()
+    assert not (building / folder / "dataset_build_details.json").exists()
     with pytest.raises(OSError): datasets.load_heat_action_dataset(building, folder)
     before = snapshot(building / folder)
     monkeypatch.setattr(storage, "_publish_new_bytes", original)
@@ -308,40 +309,40 @@ def test_intervening_changes_prevent_completed_publication(building, monkeypatch
         original(file, raw)
         if file.name != "heat_action_dataset.json": return
         if changed == "selected_review":
-            source = building / path / "review_record.json"
+            source = building / path / "completed_review_details.json"
             source.write_bytes(source.read_bytes() + b"\n")
         elif changed == "source_workflow":
             update_run(building, PLAN_ID, "E", lambda r: r["settings"]["prompt_texts"].append("A new instruction."))
         elif changed == "assembly_code": touched.append(True)
         elif changed == "copied_review":
-            copy = file.parent / "inputs" / PLAN_ID / "review_0001" / "reviewed_plan.json"
+            copy = file.parent / "inputs" / PLAN_ID / "review_0001" / "expert_reviewed_dataset.json"
             copy.write_text('{}')
         else: file.write_text('{}')
     monkeypatch.setattr(storage, "_publish_new_bytes", change)
     monkeypatch.setattr(datasets, "_assembly_code", lambda: {**original_code(), **({"src/extra.py": b"changed"} if touched else {})})
     with pytest.raises(ValueError): datasets.build_heat_action_dataset(building, [path])
-    assert not (building / datasets.ROOT / "dataset_0001/dataset_contents.json").exists()
+    assert not (building / datasets.ROOT / "dataset_0001/dataset_build_details.json").exists()
 
 
 @pytest.mark.parametrize("target", ["product", "contents", "workflow", "review", "code", "missing_marker"])
 def test_loading_rejects_modified_or_incomplete_packages(building, target):
     folder = datasets.build_heat_action_dataset(building, [complete(building)])
-    marker = building / folder / "dataset_contents.json"
+    marker = building / folder / "dataset_build_details.json"
     if target == "missing_marker": marker.unlink()
     elif target == "product":
         file = building / folder / "heat_action_dataset.json"
-        data = json.loads(file.read_text())
+        data = read_json_file(file)
         data["plans"][0]["plan_issues"] = {"issues": []}
-        file.write_text(json.dumps(data))
+        write_json_file(file, data)
     elif target == "review":
-        (building / folder / "inputs" / PLAN_ID / "review_0001/review_record.json").write_text('{}')
+        (building / folder / "inputs" / PLAN_ID / "review_0001/completed_review_details.json").write_text('{}')
     elif target == "code":
         (building / folder / "artifacts/code/src/dataset_assembly.py").write_bytes(b"raise RuntimeError('must never execute')")
     else:
-        data = json.loads(marker.read_text())
-        if target == "workflow": data["workflow"]["stages"][0]["settings"]["max_tool_calls"] += 1
+        data = read_json_file(marker)
+        if target == "workflow": data["workflow_definition"]["stages"][0]["settings"]["max_tool_calls"] += 1
         else: data["dataset"]["action_count"] += 1
-        marker.write_text(json.dumps(data))
+        write_json_file(marker, data)
     before = snapshot(building)
     with pytest.raises((ValueError, OSError)): datasets.load_heat_action_dataset(building, folder)
     assert snapshot(building) == before
@@ -362,8 +363,8 @@ def test_cli_builds_new_dataset_and_requires_explicit_reviews(building, capsys):
     assert error.value.code == 2
     assert cli.main(["build_heat_action_dataset", "--review", path, "--project-root", str(building)]) == 0
     output = capsys.readouterr().out
-    assert "heat_action_dataset.json" in output and "dataset_contents.json" in output
-    assert "Configuration: E" in output and "Plans: 1" in output
+    assert "heat_action_dataset.json" in output and "dataset_build_details.json" in output
+    assert "Workflow: E" in output and "Plans: 1" in output
     assert cli.main(["build_heat_action_dataset", "--review", path, "--review", path, "--project-root", str(building)]) == 1
 
 

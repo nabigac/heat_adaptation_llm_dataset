@@ -21,10 +21,10 @@ from validation import ValidationProblem
 
 TABLE_COLUMNS = {
     "action_scores.csv": assessments.ACTION_COLUMNS,
-    "output_review.csv": assessments.OUTPUT_COLUMNS,
+    "extracted_action_review.csv": assessments.OUTPUT_COLUMNS,
     "verifier_resolutions.csv": assessments.RESOLUTION_COLUMNS,
 }
-CONFIGURATIONS = ("E", "E+V", "C")
+WORKFLOWS = ("E", "E+V", "C")
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ class PendingJudgment:
     table: str
     location: str
     message: str
-    configuration: str | None = None
+    workflow: str | None = None
 
 
 @dataclass(frozen=True)
@@ -85,11 +85,11 @@ def _assessment_file(root, folder, name):
 
 def _input_context(root, plan_id, metadata):
     """Load every recorded ID explicitly; never choose today's latest runs."""
-    for configuration, run in metadata["runs"].items():
-        expected = f"runs/{plan_id}/{run['run_id']}/output.json"
-        if run["record_path"] != expected:
-            raise ValueError(f"{configuration} must identify its canonical saved output path.")
-        if run["selected_via"] == "verifier_link" and configuration != "E":
+    for workflow, run in metadata["runs"].items():
+        expected = f"runs/{plan_id}/{run['run_id']}/run_details.json"
+        if run["run_details_path"] != expected:
+            raise ValueError(f"{workflow} must identify its canonical saved output path.")
+        if run["selected_via"] == "verifier_link" and workflow != "E":
             raise ValueError("Only E can be selected through a verifier link.")
     if (metadata["runs"]["E"]["selected_via"] == "verifier_link"
             and metadata["runs"]["E+V"]["selected_via"] != "explicit"):
@@ -104,9 +104,10 @@ def _input_context(root, plan_id, metadata):
         verifier_run_id=metadata["runs"]["E+V"]["run_id"],
         collaboration_run_id=metadata["runs"]["C"]["run_id"],
     )
-    for configuration, snapshot in snapshots.items():
-        if snapshot["record_sha256"] != metadata["runs"][configuration]["record_sha256"]:
-            raise ValueError(f"The selected {configuration} output differs from its assessment fingerprint.")
+    for workflow, snapshot in snapshots.items():
+        if any(snapshot[key] != metadata["runs"][workflow][key] for key in (
+                "run_details_path", "run_details_sha256", "extracted_dataset_path", "extracted_dataset_sha256")):
+            raise ValueError(f"The selected {workflow} output differs from its assessment fingerprint.")
     reference, freeze, identity = assessments._reference_snapshot(root, plan_id)
     if identity != metadata["reference"]:
         raise ValueError("The reference or freeze differs from its assessment fingerprint.")
@@ -164,36 +165,36 @@ class _ReviewCheck:
 
     def __init__(self, reference, snapshots):
         self.reference = {action["action_id"]: action for action in reference["plan_data"]["actions"]}
-        self.runs = {configuration: snapshot["record"] for configuration, snapshot in snapshots.items()}
-        self.outputs = {configuration: {action["action_id"]: action for action in run["plan_data"]["actions"]}
-                        for configuration, run in self.runs.items()}
+        self.runs = {workflow: snapshot["record"] for workflow, snapshot in snapshots.items()}
+        self.extracted_datasets = {workflow: {action["action_id"]: action for action in run["plan_data"]["actions"]}
+                        for workflow, run in self.runs.items()}
         self.problems, self.pending = [], []
         self.readiness = {
-            "reference_actions": dict.fromkeys(CONFIGURATIONS, True),
-            "output_support": dict.fromkeys(CONFIGURATIONS, True),
-            "output_evidence": dict.fromkeys(CONFIGURATIONS, True),
+            "reference_actions": dict.fromkeys(WORKFLOWS, True),
+            "extracted_action_support": dict.fromkeys(WORKFLOWS, True),
+            "extracted_action_evidence": dict.fromkeys(WORKFLOWS, True),
             "verifier_resolutions": True,
         }
 
     def problem(self, location, message, category="reference"):
         self.problems.append(ValidationProblem(category, location, message))
 
-    def unfinished(self, table, row, field, message, configuration=None):
-        self.pending.append(PendingJudgment(table, _location(table, row, field), message, configuration))
+    def unfinished(self, table, row, field, message, workflow=None):
+        self.pending.append(PendingJudgment(table, _location(table, row, field), message, workflow))
 
     def role(self, row, table, number):
-        configuration = row["configuration"]
-        if configuration not in self.runs:
-            self.problem(_location(table, number, "configuration"), "Use E, E+V, or C.", "structure")
+        workflow = row["workflow"]
+        if workflow not in self.runs:
+            self.problem(_location(table, number, "workflow"), "Use E, E+V, or C.", "structure")
             return None
-        if row["run_id"] != self.runs[configuration]["run_id"]:
-            self.problem(_location(table, number, "run_id"), "Run ID must match the recorded configuration.")
+        if row["run_id"] != self.runs[workflow]["run_id"]:
+            self.problem(_location(table, number, "run_id"), "Run ID must match the recorded workflow.")
             return None
-        return configuration
+        return workflow
 
-    def identifiers(self, value, known, table, number, field, configuration, *, allow_empty):
+    def identifiers(self, value, known, table, number, field, workflow, *, allow_empty):
         if not value.strip():
-            self.unfinished(table, number, field, "ID links have not been reviewed.", configuration)
+            self.unfinished(table, number, field, "ID links have not been reviewed.", workflow)
             return None
         try:
             result = validation._decode_json(value)
@@ -206,27 +207,27 @@ class _ReviewCheck:
         if len(result) != len(set(result)):
             self.problem(_location(table, number, field), "ID lists must not contain duplicates.")
         if not result and not allow_empty:
-            self.problem(_location(table, number, field), "An output activity must link at least one output record.")
+            self.problem(_location(table, number, field), "An output action must link at least one output record.")
         unknown = set(result) - set(known)
         if unknown:
             self.problem(_location(table, number, field), "Unknown output IDs: " + ", ".join(sorted(unknown)))
         return result
 
-    def choice(self, value, table, number, field, configuration=None):
+    def choice(self, value, table, number, field, workflow=None):
         result = value.strip().casefold()
         if not result:
-            self.unfinished(table, number, field, "Judgment is pending.", configuration)
+            self.unfinished(table, number, field, "Judgment is pending.", workflow)
             return None
         if result not in {"yes", "no", "undetermined"}:
             self.problem(_location(table, number, field), "Use yes, no, or undetermined.", "structure")
             return None
         if result == "undetermined":
-            self.unfinished(table, number, field, "Judgment remains undetermined.", configuration)
+            self.unfinished(table, number, field, "Judgment remains undetermined.", workflow)
         return result
 
-    def reason(self, value, table, number, configuration=None):
+    def reason(self, value, table, number, workflow=None):
         if not value.strip():
-            self.unfinished(table, number, "reason", "An explanation is pending.", configuration)
+            self.unfinished(table, number, "reason", "An explanation is pending.", workflow)
             return False
         return True
 
@@ -252,31 +253,31 @@ class _ReviewCheck:
         elif allowed is not None:
             source_items = {canonical(source) for source in allowed}
             if any(canonical(item) not in source_items for item in result):
-                self.problem(_location(table, number, field), "Evidence context must come from the linked output records.")
+                self.problem(_location(table, number, field), "Evidence context must come from the linked extracted records.")
         return result
 
     def scores(self, rows):
         table, seen, parsed = "action_scores.csv", set(), []
         for number, row in rows:
-            configuration = self.role(row, table, number)
-            if configuration is None:
+            workflow = self.role(row, table, number)
+            if workflow is None:
                 continue
             identifier = row["reference_action_id"]
             if identifier not in self.reference:
                 self.problem(_location(table, number, "reference_action_id"), "Unknown frozen-reference action ID.")
                 continue
-            key = configuration, identifier
+            key = workflow, identifier
             if key in seen:
-                self.problem(_location(table, number), "Each reference activity needs exactly one row per configuration.")
+                self.problem(_location(table, number), "Each reference action needs exactly one row per workflow.")
             seen.add(key)
             action = self.reference[identifier]
             self.copied_text(row["reference_action"], action["action"], table, number, "reference_action")
             evidence = self.evidence(row["reference_evidence"], table, number, field="reference_evidence", expected=action["evidence"])
-            matches = self.identifiers(row["matched_output_action_ids"], self.outputs[configuration], table, number,
-                                       "matched_output_action_ids", configuration, allow_empty=True)
+            matches = self.identifiers(row["matched_extracted_action_ids"], self.extracted_datasets[workflow], table, number,
+                                       "matched_extracted_action_ids", workflow, allow_empty=True)
             score = None
             if not row["score"].strip():
-                self.unfinished(table, number, "score", "Score is pending.", configuration)
+                self.unfinished(table, number, "score", "Score is pending.", workflow)
             else:
                 try:
                     value = Decimal(row["score"].strip())
@@ -285,61 +286,61 @@ class _ReviewCheck:
                     score = float(value)
                 except InvalidOperation:
                     self.problem(_location(table, number, "score"), "Score must be 0, 0.5, or 1.", "structure")
-            explained = self.reason(row["reason"], table, number, configuration)
+            explained = self.reason(row["reason"], table, number, workflow)
             if matches == [] and score is not None and score != 0:
                 self.problem(_location(table, number, "score"), "A confirmed omission ([]) must score zero.")
             if matches is None or score is None or not explained:
-                self.readiness["reference_actions"][configuration] = False
-            parsed.append({**row, "matched_output_action_ids": matches, "score": score, "reference_evidence": evidence})
-        for configuration in CONFIGURATIONS:
+                self.readiness["reference_actions"][workflow] = False
+            parsed.append({**row, "matched_extracted_action_ids": matches, "score": score, "reference_evidence": evidence})
+        for workflow in WORKFLOWS:
             for identifier in self.reference:
-                if (configuration, identifier) not in seen:
-                    self.problem(table, f"Missing scoring row for {configuration} / {identifier}.")
+                if (workflow, identifier) not in seen:
+                    self.problem(table, f"Missing scoring row for {workflow} / {identifier}.")
         return parsed
 
     def groups(self, rows):
-        table, seen, parsed = "output_review.csv", set(), []
-        covered = {configuration: set() for configuration in CONFIGURATIONS}
+        table, seen, parsed = "extracted_action_review.csv", set(), []
+        covered = {workflow: set() for workflow in WORKFLOWS}
         for number, row in rows:
-            configuration = self.role(row, table, number)
-            if configuration is None:
+            workflow = self.role(row, table, number)
+            if workflow is None:
                 continue
-            identifier = row["output_activity_id"]
+            identifier = row["action_group_id"]
             if not identifier.strip():
-                self.problem(_location(table, number, "output_activity_id"), "Activity group ID must be nonblank.", "structure")
-            if (configuration, identifier) in seen:
-                self.problem(_location(table, number, "output_activity_id"), "Activity group IDs must be unique within a configuration.")
-            seen.add((configuration, identifier))
-            links = self.identifiers(row["output_action_ids"], self.outputs[configuration], table, number,
-                                     "output_action_ids", configuration, allow_empty=False)
+                self.problem(_location(table, number, "action_group_id"), "Action group ID must be nonblank.", "structure")
+            if (workflow, identifier) in seen:
+                self.problem(_location(table, number, "action_group_id"), "Action group IDs must be unique within a workflow.")
+            seen.add((workflow, identifier))
+            links = self.identifiers(row["extracted_action_ids"], self.extracted_datasets[workflow], table, number,
+                                     "extracted_action_ids", workflow, allow_empty=False)
             allowed = None
             if links is not None:
-                covered[configuration].update(links)
-                allowed = [evidence for link in links if link in self.outputs[configuration]
-                           for evidence in self.outputs[configuration][link]["evidence"]]
+                covered[workflow].update(links)
+                allowed = [evidence for link in links if link in self.extracted_datasets[workflow]
+                           for evidence in self.extracted_datasets[workflow][link]["evidence"]]
             evidence = self.evidence(row["evidence"], table, number, allowed=allowed)
-            described = bool(row["activity_description"].strip())
+            described = bool(row["action_description"].strip())
             if not described:
-                self.unfinished(table, number, "activity_description", "Describe the activity group.", configuration)
-            support = self.choice(row["activity_supported"], table, number, "activity_supported", configuration)
-            adequate = self.choice(row["evidence_adequate"], table, number, "evidence_adequate", configuration)
-            explained = self.reason(row["reason"], table, number, configuration)
+                self.unfinished(table, number, "action_description", "Describe the action group.", workflow)
+            support = self.choice(row["action_supported"], table, number, "action_supported", workflow)
+            adequate = self.choice(row["evidence_adequate"], table, number, "evidence_adequate", workflow)
+            explained = self.reason(row["reason"], table, number, workflow)
             support_ready = bool(links) and described and explained and support in {"yes", "no"}
             if not support_ready:
-                self.readiness["output_support"][configuration] = False
+                self.readiness["extracted_action_support"][workflow] = False
             if not support_ready or adequate not in {"yes", "no"}:
-                self.readiness["output_evidence"][configuration] = False
+                self.readiness["extracted_action_evidence"][workflow] = False
             if support == "no" and adequate == "yes":
-                self.problem(_location(table, number, "evidence_adequate"), "An unsupported activity cannot have adequate evidence.")
-            parsed.append({**row, "output_action_ids": links, "evidence": evidence,
-                           "activity_supported": support, "evidence_adequate": adequate})
-        for configuration in CONFIGURATIONS:
-            missing = set(self.outputs[configuration]) - covered[configuration]
+                self.problem(_location(table, number, "evidence_adequate"), "An unsupported action cannot have adequate evidence.")
+            parsed.append({**row, "extracted_action_ids": links, "evidence": evidence,
+                           "action_supported": support, "evidence_adequate": adequate})
+        for workflow in WORKFLOWS:
+            missing = set(self.extracted_datasets[workflow]) - covered[workflow]
             if missing:
-                self.unfinished(table, None, "output_action_ids",
-                    "Activity groups do not yet cover output records: " + ", ".join(sorted(missing)), configuration)
-                self.readiness["output_support"][configuration] = False
-                self.readiness["output_evidence"][configuration] = False
+                self.unfinished(table, None, "extracted_action_ids",
+                    "Action groups do not yet cover extracted records: " + ", ".join(sorted(missing)), workflow)
+                self.readiness["extracted_action_support"][workflow] = False
+                self.readiness["extracted_action_evidence"][workflow] = False
         return parsed
 
     def resolutions(self, rows, snapshots):
@@ -412,7 +413,7 @@ def _validate_assessment_folder(project_root, plan_id, assessment_id, folder):
                 continue
             if name == "action_scores.csv":
                 tables[name] = check.scores(rows)
-            elif name == "output_review.csv":
+            elif name == "extracted_action_review.csv":
                 tables[name] = check.groups(rows)
             else:
                 tables[name] = check.resolutions(rows, snapshots)
@@ -422,7 +423,7 @@ def _validate_assessment_folder(project_root, plan_id, assessment_id, folder):
             if _assessment_file(root, folder, name).read_bytes() != raw:
                 raise ValueError(f"Assessment file changed during validation; save it and retry: {name}")
         if check.problems:
-            readiness = {name: dict.fromkeys(CONFIGURATIONS, False) if isinstance(value, dict) else False
+            readiness = {name: dict.fromkeys(WORKFLOWS, False) if isinstance(value, dict) else False
                          for name, value in check.readiness.items()}
             return AssessmentValidation(None, check.problems, check.pending, readiness)
         data = AssessmentData(metadata, reference, {key: value["record"] for key, value in snapshots.items()}, tables,

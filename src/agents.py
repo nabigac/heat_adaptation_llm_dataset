@@ -11,6 +11,8 @@ _run_agent_loop for model/tool phases, and _run_saved_agent for durable saving.
 """
 
 import asyncio
+import run_files
+
 import hashlib
 import json
 import math
@@ -118,10 +120,18 @@ class VerifierInput(AgentInput):
     """The exact E snapshot and prepared plan supplied to verification."""
 
     input_run_id: str
-    input_run: dict
-    input_run_fingerprint: str
+    input_run_details: dict
+    input_extracted_dataset: dict
+    input_run_details_sha256: str
+    input_extracted_dataset_sha256: str
     purpose: Literal["comparison", "dataset_building"]
     retry_of_run_id: str | None
+
+    @property
+    def input_run(self) -> dict:
+        """Use one in-memory state while preserving two explicit input files."""
+        return {**{key: value for key, value in self.input_run_details.items()
+                   if key not in run_files.LINK_FIELDS}, **self.input_extracted_dataset}
 
 
 def load_profiles(
@@ -297,12 +307,12 @@ def _load_verifier_selection_record(
         raise VerifierInputError([ValidationProblem(
             "reference", f"$.{field_name}", f"Expected a numbered {prefix}_NNNN ID."
         )])
-    record_path = f"runs/{plan_id}/{run_id}/output.json"
+    run_details_path = f"runs/{plan_id}/{run_id}/run_details.json"
     try:
-        record = load_run_record(root, record_path)
+        record = load_run_record(root, run_details_path)
     except (OSError, ValueError) as error:
         raise VerifierInputError([ValidationProblem(
-            "reference", f"$.{field_name}", f"Cannot load {record_path}: {error}"
+            "reference", f"$.{field_name}", f"Cannot load {run_details_path}: {error}"
         )]) from error
     if record["stage"] != stage:
         raise VerifierInputError([ValidationProblem(
@@ -400,9 +410,9 @@ def build_verifier_input(
         )])
     try:
         _, preparation, pages = load_plan_preparation(root, plan_id, baseline["source_path"])
-        baseline_path = f"runs/{plan_id}/{baseline['run_id']}/output.json"
+        baseline_path = f"runs/{plan_id}/{baseline['run_id']}/run_details.json"
         raw_baseline = resolve_project_path(root, baseline_path).read_bytes()
-        if json.loads(raw_baseline) != baseline:
+        if load_run_record(root, baseline_path) != baseline:
             raise ValueError("The selected extractor changed during input assembly.")
         messages = [
             {"role": "system", "content": "\n\n".join(settings["prompt_texts"])},
@@ -423,8 +433,8 @@ def build_verifier_input(
     packet = VerifierInput(
         plan_id=plan_id, source_path=baseline["source_path"], page_count=preparation["page_count"],
         settings=settings, messages=messages, response_format=response_format,
-        source_fingerprint=fingerprint, input_run_id=baseline["run_id"], input_run=baseline,
-        input_run_fingerprint=hashlib.sha256(raw_baseline).hexdigest(),
+        source_fingerprint=fingerprint, input_run_id=baseline["run_id"],
+        **run_files.verifier_snapshot(root, baseline),
         purpose=purpose, retry_of_run_id=retry_of_run_id,
     )
     _check_verifier_baseline(root, packet)
@@ -433,10 +443,11 @@ def build_verifier_input(
 
 def _check_verifier_baseline(root: Path, packet: VerifierInput) -> None:
     """Reject changed E bytes or source inputs instead of silently reselecting."""
-    path = f"runs/{packet.plan_id}/{packet.input_run_id}/output.json"
+    path = f"runs/{packet.plan_id}/{packet.input_run_id}/run_details.json"
     current = load_run_record(root, path)
     raw = resolve_project_path(root, path).read_bytes()
-    if current != packet.input_run or hashlib.sha256(raw).hexdigest() != packet.input_run_fingerprint:
+    if (current != packet.input_run or any(getattr(packet, key) != value
+            for key, value in run_files.verifier_snapshot(root, current).items())):
         raise ValueError("The selected extractor changed after verification input was assembled.")
 
 
@@ -646,7 +657,7 @@ def _failure_description(error: BaseException) -> str:
 
 
 @asynccontextmanager
-async def _document_client(project_root: Path, packet: AgentInput, *, run_record_path: str | None = None):
+async def _document_client(project_root: Path, packet: AgentInput, *, run_details_path: str | None = None):
     """Own the MCP subprocess and preserve its stderr without terminal disclosure."""
     from mcp import Client, StdioServerParameters
     from mcp.client.stdio import stdio_client
@@ -654,15 +665,15 @@ async def _document_client(project_root: Path, packet: AgentInput, *, run_record
     args = ["-m", "document_tools", "--project-root", str(project_root),
             "--plan-id", packet.plan_id, "--source-path", packet.source_path,
             "--expected-source-fingerprint", packet.source_fingerprint]
-    if run_record_path is not None:
-        args += ["--run-record-path", run_record_path]
+    if run_details_path is not None:
+        args += ["--run-details-path", run_details_path]
     parameters = StdioServerParameters(
         command=sys.executable,
         args=args,
         cwd=project_root,
     )
     timeout = packet.settings["document_tools"]["tool_timeout_seconds"]
-    if run_record_path is None:
+    if run_details_path is None:
         async with Client(parameters, read_timeout_seconds=timeout) as client:
             yield client
     else:
@@ -682,7 +693,7 @@ async def _document_client(project_root: Path, packet: AgentInput, *, run_record
             finally:
                 try:
                     diagnostics.seek(0)
-                    save_run_file(project_root, run_record_path, "artifacts/mcp_stderr.log", diagnostics.read())
+                    save_run_file(project_root, run_details_path, "artifacts/mcp_stderr.log", diagnostics.read())
                 except Exception as error:
                     if isinstance(pending_error, asyncio.CancelledError):
                         # Retain Ctrl+C semantics even if diagnostics cannot be
@@ -938,7 +949,7 @@ async def run_extractor_loop(
     config_path: str = "configs/profiles.json", response_directory: str = "responses",
     _transport=None,
     _on_progress: Callable | None = None, _prepared_input: ExtractorInput | None = None,
-    _run_record_path: str | None = None,
+    _run_details_path: str | None = None,
     _started_monotonic: float | None = None,
 ) -> ExtractorLoopResult:
     """Coordinate one extractor attempt without writing a research run.
@@ -959,7 +970,7 @@ async def run_extractor_loop(
             or packet.settings["name"] != profile_name or packet.settings["stage"] != "extractor"):
         raise ValueError("Prepared input must match the explicitly selected plan, preparation and profile.")
     return await _run_agent_loop(root, packet, started=started, response_directory=response_directory,
-        _transport=_transport, _on_progress=_on_progress, _run_record_path=_run_record_path)
+        _transport=_transport, _on_progress=_on_progress, _run_details_path=_run_details_path)
 
 
 async def run_verifier_loop(
@@ -968,7 +979,7 @@ async def run_verifier_loop(
     input_run_id: str | None = None, retry_of_run_id: str | None = None,
     config_path: str = "configs/profiles.json", response_directory: str = "responses",
     _transport=None, _on_progress: Callable | None = None,
-    _prepared_input: VerifierInput | None = None, _run_record_path: str | None = None,
+    _prepared_input: VerifierInput | None = None, _run_details_path: str | None = None,
     _started_monotonic: float | None = None,
 ) -> VerifierLoopResult:
     """Verify one pinned E answer with the shared bounded model/tool lifecycle."""
@@ -985,12 +996,12 @@ async def run_verifier_loop(
         raise ValueError("Prepared verifier input must match the selected plan, profile, purpose and run links.")
     _check_verifier_baseline(root, packet)
     return await _run_agent_loop(root, packet, started=started, response_directory=response_directory,
-        _transport=_transport, _on_progress=_on_progress, _run_record_path=_run_record_path)
+        _transport=_transport, _on_progress=_on_progress, _run_details_path=_run_details_path)
 
 
 async def _run_agent_loop(
     root: Path, packet: AgentInput, *, started: float, response_directory: str,
-    _transport, _on_progress, _run_record_path: str | None,
+    _transport, _on_progress, _run_details_path: str | None,
 ) -> AgentLoopResult:
     """One investigation/final-answer loop shared by extraction and verification."""
     stage = packet.settings["stage"]
@@ -1018,8 +1029,8 @@ async def _run_agent_loop(
             try:
                 # Only the saved wrapper provides an active record. Bare-loop calls
                 # keep their original text-only catalogue and create no OCR files.
-                document_client = (_document_client(root, packet) if _run_record_path is None else
-                                   _document_client(root, packet, run_record_path=_run_record_path))
+                document_client = (_document_client(root, packet) if _run_details_path is None else
+                                   _document_client(root, packet, run_details_path=_run_details_path))
                 request_timeout = _operation_timeout(state, timeout)
                 client = await _bounded_mcp_request(cleanup.enter_async_context(document_client), request_timeout)
                 request_timeout = _operation_timeout(state, timeout)
@@ -1028,7 +1039,7 @@ async def _run_agent_loop(
                     raise ValueError("Unexpected paginated catalogue from the local document server.")
                 state.tool_catalogue = [tool.model_dump(mode="json", by_alias=True) for tool in catalogue.tools]
                 _loop_checkpoint(_on_progress, "catalogue", state)
-                expected_tools = _TEXT_TOOL_NAMES | ({"run_ocr"} if _run_record_path is not None
+                expected_tools = _TEXT_TOOL_NAMES | ({"run_ocr"} if _run_details_path is not None
                                                      and packet.settings["document_tools"]["ocr_enabled"] else set())
                 if {tool["name"] for tool in state.tool_catalogue} != expected_tools or len(state.tool_catalogue) != len(expected_tools):
                     raise ValueError(f"The {stage} requires the two supported saved-text tools and, for an OCR-enabled saved run, run_ocr.")
@@ -1240,7 +1251,7 @@ class SavedAgentRun:
     inspection; this result does not automatically retry or repair disk writes.
     """
 
-    record_path: str
+    run_details_path: str
     record: dict
     execution: AgentLoopResult | None
     persistence_error: str | None = None
@@ -1516,7 +1527,7 @@ async def _run_saved_agent(
         recorder.active()
         options = dict(profile_name=packet.settings["name"], config_path=config_path,
             response_directory=f"{recorder.folder}/responses", _transport=_transport,
-            _prepared_input=packet, _on_progress=recorder.progress, _run_record_path=recorder.path,
+            _prepared_input=packet, _on_progress=recorder.progress, _run_details_path=recorder.path,
             _started_monotonic=started)
         if isinstance(packet, VerifierInput):
             state = await run_verifier_loop(root, packet.plan_id, purpose=purpose,

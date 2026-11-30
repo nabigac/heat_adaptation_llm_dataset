@@ -264,8 +264,8 @@ def test_cli_help_lists_available_commands(capsys: pytest.CaptureFixture) -> Non
     assert "add_plan" in output.out
     assert "update_plan_data" in output.out
     assert "prepare_plan" in output.out
-    assert "run_extract_mode" in output.out
-    assert "run_verify_mode" in output.out
+    assert "run_extraction_workflow" in output.out
+    assert "run_verification_workflow" in output.out
     assert "list_plans" in output.out
     assert "list_profiles" in output.out
 
@@ -292,8 +292,8 @@ def test_prepare_reports_ready_and_saved_paths(
     assert "Page data: data/prepared_plans/plan_0001/preparation_01/pages.json" in output.out
     assert "Registry: data/registry/plans.json" in output.out
     assert output.err == ""
-    record_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
-    assert storage.load_preparation(project, record_path)[0]["status"] == "ready"
+    run_details_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
+    assert storage.load_preparation(project, run_details_path)[0]["status"] == "ready"
 
 
 def test_failed_pdf_preparation_is_saved_but_returns_failure_exit_status(
@@ -314,8 +314,8 @@ def test_failed_pdf_preparation_is_saved_but_returns_failure_exit_status(
     assert "Review the saved preparation and page problems" in output.err
     assert "uv run --locked heat-adaptation-llm-dataset prepare_plan plan_0001" in output.err
     assert "Traceback" not in output.err
-    record_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
-    preparation, pages = storage.load_preparation(project, record_path)
+    run_details_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
+    preparation, pages = storage.load_preparation(project, run_details_path)
     assert preparation["status"] == "failed"
     assert pages == []
 
@@ -345,8 +345,8 @@ def test_partly_readable_pdf_returns_ready_with_gaps_when_images_work(
     assert "Page count: 3" in output.out
     assert "PDF pages 3" in output.err
     assert "Page-image rendering checked" in output.err
-    record_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
-    preparation, pages = storage.load_preparation(project, record_path)
+    run_details_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
+    preparation, pages = storage.load_preparation(project, run_details_path)
     assert preparation["status"] == "ready_with_gaps"
     assert [page["readable"] for page in pages] == [True, True, True]
     assert [page["image_available"] for page in pages] == [False, False, True]
@@ -423,8 +423,8 @@ def test_prepare_displays_structured_errors_for_damaged_saved_preparation(
     project: Path, prepare_arguments: list[str], capsys: pytest.CaptureFixture
 ) -> None:
     assert cli.main(prepare_arguments) == 0
-    record_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
-    preparation, _ = storage.load_preparation(project, record_path)
+    run_details_path = storage.load_registry(project)["plans"][0]["prepared_source_path"]
+    preparation, _ = storage.load_preparation(project, run_details_path)
     (project / preparation["pages_path"]).write_text("[broken", encoding="utf-8")
     capsys.readouterr()
 
@@ -436,7 +436,7 @@ def test_prepare_displays_structured_errors_for_damaged_saved_preparation(
     assert "pages.json" in output.err
     assert "Traceback" not in output.err
     assert output.out == ""
-    assert storage.load_registry(project)["plans"][0]["prepared_source_path"] == record_path
+    assert storage.load_registry(project)["plans"][0]["prepared_source_path"] == run_details_path
     assert not (project / "data/prepared_plans/plan_0001/preparation_02").exists()
 
 

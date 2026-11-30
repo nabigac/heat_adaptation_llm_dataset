@@ -6,6 +6,8 @@ Run records and tool logs may grow while running; completed runs and supporting
 response/artifact files cannot be overwritten. Use one writer at a time.
 """
 
+import run_files
+
 import hashlib
 import json
 import os
@@ -130,21 +132,21 @@ def create_run_record(project_root: Path | str, record: dict) -> str:
     require_run_purpose(record["purpose"])
     if record["status"] != "running":
         _run_problem("$.status", "A new run record must start with status 'running'.")
-    record_path = _run_record_path(record)
+    run_details_path = _run_details_path(record)
     # Check selected inputs/links before claiming a new folder, then ensure JSON
     # and UTF-8 encoding can succeed before any run file is published.
-    _check_stored_run(project_root, record, record_path, set(), {})
+    _check_stored_run(project_root, record, run_details_path, set(), {})
     text = _serialize_run_json(record)
-    directory = _run_record_file(project_root, record_path).parent
+    directory = _run_record_file(project_root, run_details_path).parent
     directory.mkdir(parents=True, exist_ok=False)
     # exist_ok=False is the final collision check. Another occupied destination
     # is refused even if next_run_id suggested this ID earlier.
     try:
-        _publish_new_json(directory / "output.json", text)
+        run_files.publish(project_root, record, new=True)
     except Exception as error:
-        _note_run_recovery(error, record_path)
+        _note_run_recovery(error, run_details_path)
         raise
-    return record_path
+    return run_details_path
 
 
 def save_run_record(project_root: Path | str, record: dict) -> str:
@@ -157,7 +159,7 @@ def save_run_record(project_root: Path | str, record: dict) -> str:
     disappears; its frozen links and surviving evidence remain for later recovery.
     """
     _require_run_structure(record)
-    record_path = _run_record_path(record)
+    run_details_path = _run_details_path(record)
     failed_without_output = (
         record["status"] == "failed"
         and record["plan_data"] is None and record["plan_issues"] is None
@@ -166,8 +168,8 @@ def save_run_record(project_root: Path | str, record: dict) -> str:
     # failure needs a narrower read when the missing source is the failure's
     # cause; that branch must not publish accepted content or change input links.
     previous = (
-        _read_run_record_fields(project_root, record_path)
-        if failed_without_output else load_run_record(project_root, record_path)
+        _read_run_record_fields(project_root, run_details_path)
+        if failed_without_output else load_run_record(project_root, run_details_path)
     )
     _require_active_run(previous)
     # Schema validity alone does not authorize a change: compare the proposal
@@ -179,42 +181,42 @@ def save_run_record(project_root: Path | str, record: dict) -> str:
         problems = validate_run_record(record)
         if problems:
             raise RunValidationError(problems)
-        _check_run_files(project_root, record, record_path)
+        _check_run_files(project_root, record, run_details_path)
     else:
-        _check_stored_run(project_root, record, record_path, set(), {})
+        _check_stored_run(project_root, record, run_details_path, set(), {})
     text = _serialize_run_json(record)
     try:
         # Replace only the validated active record. Raw response/artifact files
         # take a different path below that always refuses an existing filename.
-        _replace_run_json(_run_record_file(project_root, record_path), text)
+        run_files.publish(project_root, record)
     except Exception as error:
-        _note_run_recovery(error, record_path)
+        _note_run_recovery(error, run_details_path)
         raise
-    return record_path
+    return run_details_path
 
 
-def load_run_record(project_root: Path | str, record_path: str) -> dict:
-    """Load exactly the selected output.json and check its saved files and linked runs.
+def load_run_record(project_root: Path | str, run_details_path: str) -> dict:
+    """Load exactly the selected run_details.json and check its saved files and linked runs.
 
     Reading never creates files, picks a newer attempt, changes status, retries,
     repairs JSON, or reloads current prompt text over the saved run settings.
     Missing/damaged inputs must be restored explicitly before this strict load.
     """
-    if _is_collaboration_record(record_path):
+    if _is_collaboration_record(run_details_path):
         from collaboration_storage import load_collaboration_record
-        return load_collaboration_record(project_root, record_path)
-    return _load_run_record(project_root, record_path, set(), {})
+        return load_collaboration_record(project_root, run_details_path)
+    return _load_run_record(project_root, run_details_path, set(), {})
 
 
-def _is_collaboration_record(record_path: str) -> bool:
+def _is_collaboration_record(run_details_path: str) -> bool:
     """Dispatch only the separate C namespace; E/V contracts stay unchanged."""
-    return isinstance(record_path, str) and re.fullmatch(
-        r"runs/[^/]+/run_collaboration_[0-9]+/output\.json", record_path,
+    return isinstance(run_details_path, str) and re.fullmatch(
+        r"runs/[^/]+/run_collaboration_[0-9]+/run_details\.json", run_details_path,
     ) is not None
 
 
 def save_run_file(
-    project_root: Path | str, record_path: str, relative_path: str, data: bytes
+    project_root: Path | str, run_details_path: str, relative_path: str, data: bytes
 ) -> str:
     """Preserve bytes once under responses/, artifacts/, or validation_report.json.
 
@@ -222,14 +224,14 @@ def save_run_file(
     JSON or empty; preserve them verbatim. Validation reports have their own
     format checks. Use append_run_tool_log for the active ordered tool log.
     """
-    if _is_collaboration_record(record_path):
+    if _is_collaboration_record(run_details_path):
         from collaboration_storage import save_collaboration_file
-        return save_collaboration_file(project_root, record_path, relative_path, data)
-    record = _read_run_record_fields(project_root, record_path)
+        return save_collaboration_file(project_root, run_details_path, relative_path, data)
+    record = _read_run_record_fields(project_root, run_details_path)
     _require_active_run(record)
     # Read identity and lifecycle fields before accepting any bytes. This permits
     # failure evidence to be saved after source loss, while still blocking writes
-    # to a completed attempt or through a damaged output.json.
+    # to a completed attempt or through a damaged run_details.json.
     if not isinstance(data, bytes):
         raise TypeError("A saved run file must contain bytes.")
     if not isinstance(relative_path, str):
@@ -241,35 +243,35 @@ def save_run_file(
         or (relative_path != "validation_report.json" and (len(relative.parts) < 2 or relative.parts[0] not in {"responses", "artifacts"}))
     ):
         raise ValueError("Save run files under responses/ or artifacts/, or use validation_report.json.")
-    path = f"{PurePosixPath(record_path).parent}/{relative.as_posix()}"
-    destination = _bound_run_file(project_root, record_path, path)
+    path = f"{PurePosixPath(run_details_path).parent}/{relative.as_posix()}"
+    destination = _bound_run_file(project_root, run_details_path, path)
     if relative_path == "validation_report.json":
         # Reports describe checks on other files, so verify their format and
         # response links. Ordinary raw responses are opaque bytes and may contain
         # malformed JSON; parsing those here would discard useful failure evidence.
         report = _read_validation_report(data.decode("utf-8"), path)
-        _check_report_files(project_root, record_path, report)
+        _check_report_files(project_root, run_details_path, report)
     destination.parent.mkdir(parents=True, exist_ok=True)
     try:
         _publish_new_bytes(destination, data)
     except Exception as error:
-        _note_run_recovery(error, record_path)
+        _note_run_recovery(error, run_details_path)
         raise
     return path
 
 
-def append_run_tool_log(project_root: Path | str, record_path: str, entry: dict) -> str:
+def append_run_tool_log(project_root: Path | str, run_details_path: str, entry: dict) -> str:
     """Append one completed tool request atomically, preserving every earlier entry.
 
     Return the path to put in the active record's tool_log_path. This file and
     record update are separate saves; a failure retains the log for inspection.
     """
-    record = _read_run_record_fields(project_root, record_path)
+    record = _read_run_record_fields(project_root, run_details_path)
     _require_active_run(record)
-    path = f"{PurePosixPath(record_path).parent}/tool_log.json"
+    path = f"{PurePosixPath(run_details_path).parent}/tool_log.json"
     if record["tool_log_path"] not in (None, path):
         _run_problem("$.tool_log_path", "Append tool activity to this run's tool_log.json.")
-    destination = _bound_run_file(project_root, record_path, path)
+    destination = _bound_run_file(project_root, run_details_path, path)
     entries = _read_tool_log(destination.read_text(encoding="utf-8"), path) if destination.exists() else []
     # Build a new list with one extra entry. The caller cannot replace or reorder
     # earlier log rows through this function. Input dictionaries are not edited.
@@ -286,56 +288,57 @@ def append_run_tool_log(project_root: Path | str, record_path: str, entry: dict)
         else:
             _publish_new_json(destination, text)
     except Exception as error:
-        _note_run_recovery(error, record_path)
+        _note_run_recovery(error, run_details_path)
         raise
     return path
 
 
 def _load_run_record(
-    project_root: Path | str, record_path: str, visiting: set[str], cache: dict[str, dict]
+    project_root: Path | str, run_details_path: str, visiting: set[str], cache: dict[str, dict]
 ) -> dict:
     """Follow exact saved links once and reject cycles rather than recurse forever."""
-    record_path = str(PurePosixPath(record_path))
+    run_details_path = str(PurePosixPath(run_details_path))
     # visiting tracks links still being checked; cache holds fully checked runs.
     # A link back into visiting is a cycle. A second link to a cached extraction
     # can reuse its result within this single load instead of checking it again.
-    if record_path in visiting:
-        _run_problem(record_path, "A cycle was found in the saved run links.")
-    if record_path in cache:
-        return cache[record_path]
-    record = _read_run_record_fields(project_root, record_path)
-    visiting.add(record_path)
+    if run_details_path in visiting:
+        _run_problem(run_details_path, "A cycle was found in the saved run links.")
+    if run_details_path in cache:
+        return cache[run_details_path]
+    record = _read_run_record_fields(project_root, run_details_path)
+    visiting.add(run_details_path)
     try:
-        _check_stored_run(project_root, record, record_path, visiting, cache)
+        _check_stored_run(project_root, record, run_details_path, visiting, cache)
     finally:
         # Remove this in-progress marker even on error. Only successful checks
         # reach the cache assignment; damaged targets never become accepted data.
-        visiting.remove(record_path)
-    cache[record_path] = record
+        visiting.remove(run_details_path)
+    cache[run_details_path] = record
     return record
 
 
-def _read_run_record_fields(project_root: Path | str, record_path: str) -> dict:
+def _read_run_record_fields(project_root: Path | str, run_details_path: str) -> dict:
     """Trust no lifecycle/identity fields until the saved JSON has passed its schema.
 
     Evidence writers use this smaller check so missing source inputs cannot stop
     them preserving failure evidence. Full load_run_record also checks all inputs.
     """
-    record_path = str(PurePosixPath(record_path))
-    file = _run_record_file(project_root, record_path)
-    record, problems = parse_run_record_structure_json(file.read_text(encoding="utf-8"))
+    run_details_path = str(PurePosixPath(run_details_path))
+    file = _run_record_file(project_root, run_details_path)
+    record = run_files.read(project_root, run_details_path)
+    problems = validate_run_record_structure(record)
     if problems:
-        raise RunValidationError(_problems_in_preparation_file(record_path, problems))
+        raise RunValidationError(_problems_in_preparation_file(run_details_path, problems))
     assert record is not None
     # This assert documents our parser's success contract. Input validation is
     # performed above and does not depend on Python assertions being enabled.
-    if _run_record_path(record) != record_path:
-        _run_problem(record_path, "The run's plan/run IDs do not match its selected output.json path.")
+    if _run_details_path(record) != run_details_path:
+        _run_problem(run_details_path, "The run's plan/run IDs do not match its selected run_details.json path.")
     return record
 
 
 def _check_stored_run(
-    project_root: Path | str, record: dict, record_path: str, visiting: set[str], cache: dict[str, dict]
+    project_root: Path | str, record: dict, run_details_path: str, visiting: set[str], cache: dict[str, dict]
 ) -> None:
     # A trusted page count comes from the exact preserved preparation. The model
     # cannot choose its own count to make out-of-range evidence appear valid.
@@ -343,14 +346,14 @@ def _check_stored_run(
     problems = validate_run_record(record, page_count=preparation["page_count"])
     if problems:
         raise RunValidationError(problems)
-    _check_run_files(project_root, record, record_path)
+    _check_run_files(project_root, record, run_details_path)
     targets = {}
     # Resolve only explicitly named targets in this plan. Do not search for an
     # equivalent/newer run if one is missing: that would change the comparison.
     for field, name in (("input_run_id", "input_run"), ("retry_of_run_id", "retry_run")):
         target = record[field]
         if target is not None:
-            path = f"runs/{record['plan_id']}/{target}/output.json"
+            path = f"runs/{record['plan_id']}/{target}/run_details.json"
             targets[name] = _load_run_record(project_root, path, visiting, cache)
     problems = validate_run_links(record, **targets)
     if problems:
@@ -407,12 +410,13 @@ def _check_run_source(project_root: Path | str, record: dict) -> tuple[dict, dic
 
 def _check_verifier_snapshot(project_root: Path | str, record: dict, saved_input: dict, baseline: dict) -> None:
     """Tie V's preserved input to the exact E bytes, not only a mutable path."""
-    baseline_path = f"runs/{record['plan_id']}/{record['input_run_id']}/output.json"
-    fingerprint = hashlib.sha256(resolve_project_path(project_root, baseline_path).read_bytes()).hexdigest()
+    from artifact_io import canonical_json_bytes
+    expected = run_files.verifier_snapshot(project_root, baseline)
     if (saved_input.get("input_run_id") != record["input_run_id"]
-            or saved_input.get("input_run") != baseline
-            or saved_input.get("input_run_fingerprint") != fingerprint):
-        _run_problem(baseline_path, "The extractor differs from the verifier's preserved input snapshot.")
+            or canonical_json_bytes({key: saved_input.get(key) for key in expected}) != canonical_json_bytes(expected)
+            or {"input_run", "input_run_fingerprint"} & saved_input.keys()):
+        _run_problem(run_files.identity(project_root, baseline)["run_details_path"],
+                     "The extractor differs from the verifier's preserved input snapshot.")
 
 
 def preparation_text_fingerprint(preparation: dict, pages: list[dict]) -> str:
@@ -475,48 +479,48 @@ def load_plan_preparation(
     return entry, preparation, pages
 
 
-def _check_run_files(project_root: Path | str, record: dict, record_path: str) -> None:
+def _check_run_files(project_root: Path | str, record: dict, run_details_path: str) -> None:
     # Check preserved evidence and its agreement with successful output. These
     # are integrity checks; source support still requires expert judgment.
     for index, call in enumerate(record["model_calls"]):
         if call["response_path"] is not None:
-            _require_response_file(project_root, record_path, call["response_path"])
-    folder = str(PurePosixPath(record_path).parent)
+            _require_response_file(project_root, run_details_path, call["response_path"])
+    folder = str(PurePosixPath(run_details_path).parent)
     canonical_log = f"{folder}/tool_log.json"
     log_path = record["tool_log_path"]
     if log_path is not None:
         if log_path != canonical_log:
             _run_problem("$.tool_log_path", "The ordered tool log must be saved as this run's tool_log.json.")
-        file = _bound_run_file(project_root, record_path, log_path)
+        file = _bound_run_file(project_root, run_details_path, log_path)
         entries = _read_tool_log(file.read_text(encoding="utf-8"), log_path)
         if not entries:
             _run_problem("$.tool_log_path", "Use null when no tools were called.")
     elif record["status"] != "running":
         # A log can be saved before its pointer reaches the active record. Permit
         # that brief intermediate state, but refuse to finalize while hiding it.
-        file = _bound_run_file(project_root, record_path, canonical_log)
+        file = _bound_run_file(project_root, run_details_path, canonical_log)
         if file.exists() and _read_tool_log(file.read_text(encoding="utf-8"), canonical_log):
             _run_problem("$.tool_log_path", "A completed run must link its preserved tool activity.")
 
     report_path = f"{folder}/validation_report.json"
     # Accepted plan data/issues imply final-response checks were attempted.
     # Their report must survive too, including when a later stage error fails a run.
-    report_file = _bound_run_file(project_root, record_path, report_path)
+    report_file = _bound_run_file(project_root, run_details_path, report_path)
     if report_file.exists():
         report = _read_validation_report(report_file.read_text(encoding="utf-8"), report_path)
-        _check_report_files(project_root, record_path, report)
+        _check_report_files(project_root, run_details_path, report)
         if record["status"] == "succeeded" and not report["valid"]:
             _run_problem(report_path, "A successful run requires a passing final-response validation report.")
         if record["status"] == "succeeded":
-            _check_accepted_candidate(project_root, record_path, record, report)
-            _check_archived_code(project_root, record_path)
+            _check_accepted_candidate(project_root, run_details_path, record, report)
+            _check_archived_code(project_root, run_details_path)
     elif record["status"] == "succeeded" or record["plan_data"] is not None or record["plan_issues"] is not None:
         raise FileNotFoundError(f"Final-response validation report is missing: {report_file}")
 
 
-def _read_run_evidence_object(project_root: Path | str, record_path: str, path: str) -> dict:
+def _read_run_evidence_object(project_root: Path | str, run_details_path: str, path: str) -> dict:
     """Read strict saved JSON within this run, without repairing evidence."""
-    file = _bound_run_file(project_root, record_path, path)
+    file = _bound_run_file(project_root, run_details_path, path)
     try:
         data = _decode_json(file.read_text(encoding="utf-8"))
     except (ValueError, RecursionError) as error:
@@ -526,22 +530,22 @@ def _read_run_evidence_object(project_root: Path | str, record_path: str, path: 
     return data
 
 
-def _check_accepted_candidate(project_root: Path | str, record_path: str, record: dict, report: dict) -> None:
+def _check_accepted_candidate(project_root: Path | str, run_details_path: str, record: dict, report: dict) -> None:
     """Tie E/V/C accepted output to the final candidate selected by its report."""
     # Permitted format/page repairs have their own candidate. Comparing with the
     # raw answer instead would incorrectly reject those legitimate corrections.
     candidate_path = report["repaired_response_path"] or report["raw_response_path"]
-    _require_response_file(project_root, record_path, candidate_path)
-    candidate = _read_run_evidence_object(project_root, record_path, candidate_path)
+    _require_response_file(project_root, run_details_path, candidate_path)
+    candidate = _read_run_evidence_object(project_root, run_details_path, candidate_path)
     if candidate != {name: record[name] for name in ("plan_data", "plan_issues")}:
         _run_problem(candidate_path, "Accepted answer differs from the preserved final candidate.")
 
 
-def _check_archived_code(project_root: Path | str, record_path: str) -> None:
+def _check_archived_code(project_root: Path | str, run_details_path: str) -> None:
     """Verify E/V/C archived bytes against their saved startup checksums."""
-    folder = PurePosixPath(record_path).parent
+    folder = PurePosixPath(run_details_path).parent
     manifest_path = f"{folder}/artifacts/code_fingerprints.json"
-    manifest = _read_run_evidence_object(project_root, record_path, manifest_path)
+    manifest = _read_run_evidence_object(project_root, run_details_path, manifest_path)
     fingerprints = manifest.get("sha256")
     if not isinstance(fingerprints, dict) or not fingerprints:
         _run_problem(manifest_path, "Archived code requires a nonempty sha256 fingerprint map.")
@@ -553,23 +557,23 @@ def _check_archived_code(project_root: Path | str, record_path: str) -> None:
         if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
             _run_problem(manifest_path, "Archived code fingerprints must be SHA-256 checksum strings.")
         path = f"{folder}/artifacts/code/{name}"
-        raw = _bound_run_file(project_root, record_path, path).read_bytes()
+        raw = _bound_run_file(project_root, run_details_path, path).read_bytes()
         if hashlib.sha256(raw).hexdigest() != digest:
             _run_problem(path, "Preserved code differs from its startup fingerprint.")
 
 
-def _check_report_files(project_root: Path | str, record_path: str, report: dict) -> None:
-    raw = _require_response_file(project_root, record_path, report["raw_response_path"])
+def _check_report_files(project_root: Path | str, run_details_path: str, report: dict) -> None:
+    raw = _require_response_file(project_root, run_details_path, report["raw_response_path"])
     repaired_path = report["repaired_response_path"]
     if repaired_path is not None:
-        repaired = _require_response_file(project_root, record_path, repaired_path)
+        repaired = _require_response_file(project_root, run_details_path, repaired_path)
         if repaired.resolve() == raw.resolve():
             _run_problem("$.repaired_response_path", "Preserve a repaired candidate separately from the raw response.")
 
 
-def _require_response_file(project_root: Path | str, record_path: str, path: str) -> Path:
-    file = _bound_run_file(project_root, record_path, path)
-    expected = PurePosixPath(record_path).parent / "responses"
+def _require_response_file(project_root: Path | str, run_details_path: str, path: str) -> Path:
+    file = _bound_run_file(project_root, run_details_path, path)
+    expected = PurePosixPath(run_details_path).parent / "responses"
     if not PurePosixPath(path).is_relative_to(expected):
         _run_problem(path, "Model responses and repaired candidates belong under this run's responses/ folder.")
     if not file.is_file():
@@ -641,26 +645,26 @@ def _require_run_identifier(value: object) -> None:
         raise ValueError("A run/plan ID must be one nonblank portable path component.")
 
 
-def _run_record_path(record: dict) -> str:
+def _run_details_path(record: dict) -> str:
     _require_run_identifier(record["plan_id"])
     _require_run_identifier(record["run_id"])
-    return f"runs/{record['plan_id']}/{record['run_id']}/output.json"
+    return f"runs/{record['plan_id']}/{record['run_id']}/run_details.json"
 
 
-def _run_record_file(project_root: Path | str, record_path: str) -> Path:
-    relative = PurePosixPath(record_path)
-    if len(relative.parts) != 4 or relative.parts[0] != "runs" or relative.parts[-1] != "output.json":
-        raise ValueError("Select runs/<plan_id>/<run_id>/output.json explicitly.")
+def _run_record_file(project_root: Path | str, run_details_path: str) -> Path:
+    relative = PurePosixPath(run_details_path)
+    if len(relative.parts) != 4 or relative.parts[0] != "runs" or relative.parts[-1] != "run_details.json":
+        raise ValueError("Select runs/<plan_id>/<run_id>/run_details.json explicitly.")
     file = resolve_project_path(project_root, str(relative))
     # Keep run namespaces literal: a symlink must not redirect an attempt into
     # another run or a backup folder, even when both are inside the project.
     if file.resolve() != file:
-        raise ValueError("Run folders and output.json must not be redirected through symbolic links.")
+        raise ValueError("Run folders and run_details.json must not be redirected through symbolic links.")
     return file
 
 
-def _bound_run_file(project_root: Path | str, record_path: str, path: str) -> Path:
-    folder = _run_record_file(project_root, record_path).parent
+def _bound_run_file(project_root: Path | str, run_details_path: str, path: str) -> Path:
+    folder = _run_record_file(project_root, run_details_path).parent
     file = resolve_project_path(project_root, path)
     # The lexical check covers the written path; resolve() also follows symlinks.
     # Remaining inside the project is insufficient if the link borrows another run.
@@ -700,11 +704,11 @@ def _replace_run_json(destination: Path, text: str) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def _note_run_recovery(error: Exception, record_path: str) -> None:
+def _note_run_recovery(error: Exception, run_details_path: str) -> None:
     # An OS call can complete and then report an error. Leave all completed files
     # in place and attach recovery context; never assume a rollback is safe.
     error.add_note(
-        f"Run files retained under {PurePosixPath(record_path).parent}. Inspect {record_path} "
+        f"Run files retained under {PurePosixPath(run_details_path).parent}. Inspect {run_details_path} "
         "before recovery; publication may already have completed. Do not overwrite or automatically retry this attempt."
     )
 
@@ -933,7 +937,7 @@ def migrate_data_layout(project_root: Path | str, *, dry_run: bool = False) -> d
         raise NotADirectoryError(root)
     directories = ("data/source_pdfs", "data/prepared_plans", "data/comparison/expert_references",
                    "data/comparison/assessments", "data/comparison/reports",
-                   "data/dataset_building/review_drafts", "data/dataset_building/reviewed_plans",
+                   "data/dataset_building/datasets_for_review", "data/dataset_building/expert_reviewed_datasets",
                    "data/dataset_building/heat_action_datasets")
     for directory in directories:
         path = _literal_project_path(root, directory)
@@ -975,7 +979,7 @@ def migrate_data_layout(project_root: Path | str, *, dry_run: bool = False) -> d
         destinations.add(new)
     # Validate only existing run records; incomplete folders remain preserved.
     runs = {}
-    for file in sorted((root / "runs").glob("*/*/output.json")):
+    for file in sorted((root / "runs").glob("*/*/run_details.json")):
         relative = file.relative_to(root).as_posix()
         raw = file.read_bytes()
         record = load_run_record(root, relative)
@@ -1193,10 +1197,10 @@ def save_preparation(
     problems = validate_preparation_pages(preparation, pages)
     if problems:
         raise PreparationValidationError(problems)
-    record_path = _preparation_record_path(preparation)
-    if record_path != canonical_data_path(record_path) or preparation["pdf_path"] != canonical_data_path(preparation["pdf_path"]):
+    run_details_path = _preparation_run_details_path(preparation)
+    if run_details_path != canonical_data_path(run_details_path) or preparation["pdf_path"] != canonical_data_path(preparation["pdf_path"]):
         raise ValueError("New preparations must use current source_pdfs/prepared_plans paths.")
-    relative_directory = str(PurePosixPath(record_path).parent)
+    relative_directory = str(PurePosixPath(run_details_path).parent)
     directory = resolve_project_path(project_root, relative_directory)
     artifacts = {} if artifacts is None else artifacts
     # Validate paths, PNGs, and crop dimensions before publishing any files. Every
@@ -1232,7 +1236,7 @@ def save_preparation(
             "Inspect its files before recovery; a retry must use a new folder."
         )
         raise
-    return record_path
+    return run_details_path
 
 
 def load_preparation(
@@ -1252,8 +1256,8 @@ def load_preparation(
         )
     assert preparation is not None  # The parser's success contract.
 
-    expected_record_path = _preparation_record_path(preparation)
-    if canonical_data_path(preparation_path) != canonical_data_path(expected_record_path):
+    expected_run_details_path = _preparation_run_details_path(preparation)
+    if canonical_data_path(preparation_path) != canonical_data_path(expected_run_details_path):
         raise PreparationValidationError(
             [
                 ValidationProblem(
@@ -1261,7 +1265,7 @@ def load_preparation(
                     location=preparation_path,
                     message=(
                         "Preparation record and pages must belong to the same "
-                        f"plan and folder; expected record at {expected_record_path}."
+                        f"plan and folder; expected record at {expected_run_details_path}."
                     ),
                 )
             ]
@@ -1341,7 +1345,7 @@ def _check_preparation_images(
         raise PreparationValidationError(problems)
 
 
-def _preparation_record_path(preparation: dict) -> str:
+def _preparation_run_details_path(preparation: dict) -> str:
     """Check the storage layout after schema validation, then derive the record path."""
     # The two captured groups are the plan ID and preparation number. Checking
     # the whole path prevents accidental cross-plan links and unexpected layouts.

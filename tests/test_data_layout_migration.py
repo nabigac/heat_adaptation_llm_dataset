@@ -1,5 +1,7 @@
 """Exercise layout changes on fictional saved E/V/C evidence, never real data."""
 
+from saved_json import verifier_snapshot, read_json_file, write_json_file
+
 import hashlib
 import json
 from pathlib import Path
@@ -46,36 +48,35 @@ def historical_study(study):
     _, preparation, pages = storage.load_plan_preparation(study, PLAN_ID, source_path)
     fingerprint = storage.preparation_text_fingerprint(preparation, pages)
     for folder in (study / f"runs/{PLAN_ID}").iterdir():
-        file = folder / "output.json"
-        record = json.loads(file.read_text())
+        file = folder / "run_details.json"
+        record = read_json_file(file)
         if record["stage"] == "collaboration":
             record["source_fingerprint"] = fingerprint
-            file.write_text(json.dumps(record))
+            write_json_file(file, record)
             input_path = folder / "artifacts/collaboration_input.json"
-            data = json.loads(input_path.read_text())
+            data = read_json_file(input_path)
             data["packet"]["source_fingerprint"] = fingerprint
             data["packet"]["source_message"] = {"role": "user", "content": agents._format_plan_source(preparation, pages)}
-            input_path.write_text(json.dumps(data))
+            write_json_file(input_path, data)
             diagnostic = folder / "artifacts/quotation_page_report.json"
-            data = json.loads(diagnostic.read_text())
+            data = read_json_file(diagnostic)
             data["source_fingerprint"] = fingerprint
-            diagnostic.write_text(json.dumps(data))
+            write_json_file(diagnostic, data)
         else:
             input_path = folder / f"artifacts/{record['stage']}_input.json"
-            data = json.loads(input_path.read_text())
+            data = read_json_file(input_path)
             data["source_fingerprint"] = fingerprint
             if record["stage"] == "verifier":
-                baseline = folder.parent / record["input_run_id"] / "output.json"
-                data.update(input_run=json.loads(baseline.read_text()),
-                            input_run_fingerprint=hashlib.sha256(baseline.read_bytes()).hexdigest())
-            input_path.write_text(json.dumps(data))
+                baseline = folder.parent / record["input_run_id"] / "run_details.json"
+                data.update(verifier_snapshot(baseline))
+            write_json_file(input_path, data)
     reference = study / f"data/expert_references/{PLAN_ID}/expert_reference.json"
     freeze = reference.with_name("reference_freeze.json")
-    data = json.loads(freeze.read_text())
+    data = read_json_file(freeze)
     data["reference_sha256"] = hashlib.sha256(reference.read_bytes()).hexdigest()
-    freeze.write_text(json.dumps(data))
+    write_json_file(freeze, data)
     # Prove this is readable prior history, not broken input rescued by a move.
-    for file in (study / "runs").glob("*/*/output.json"):
+    for file in (study / "runs").glob("*/*/run_details.json"):
         storage.load_run_record(study, file.relative_to(study).as_posix())
     return study
 
@@ -97,7 +98,7 @@ def test_preview_changes_no_files_or_directories(historical_study, monkeypatch):
 def test_migration_preserves_bytes_fingerprints_frozen_reference_and_saved_parents(historical_study):
     root = historical_study
     before = snapshot(root)
-    records = {path: storage.load_run_record(root, path) for path in before if path.endswith("/output.json")}
+    records = {path: storage.load_run_record(root, path) for path in before if path.endswith("/run_details.json")}
     result = storage.migrate_data_layout(root)
     assert result["validated_runs"] == 3 and result["registry_updated"]
     after = snapshot(root)
@@ -141,10 +142,10 @@ def test_symlink_inside_source_is_rejected_before_any_move(historical_study):
 
 def test_damaged_run_blocks_migration_without_repair(historical_study):
     root = historical_study
-    output = root / f"runs/{PLAN_ID}/run_extract_0001/output.json"
-    data = json.loads(output.read_text())
+    output = root / f"runs/{PLAN_ID}/run_extract_0001/run_details.json"
+    data = read_json_file(output)
     data["plan_data"]["actions"][0]["action"] = "Different accepted answer."
-    output.write_text(json.dumps(data))
+    write_json_file(output, data)
     before = snapshot(root)
     with pytest.raises(ValueError, match="differs"):
         storage.migrate_data_layout(root)
@@ -164,7 +165,7 @@ def test_interrupted_move_preserves_readable_history_and_can_resume(historical_s
         with pytest.raises(OSError, match="interrupted"):
             storage.migrate_data_layout(root)
     assert (root / "data/source_pdfs").is_dir() and (root / "data/processed").is_dir()
-    for file in (root / "runs").glob("*/*/output.json"):
+    for file in (root / "runs").glob("*/*/run_details.json"):
         storage.load_run_record(root, file.relative_to(root).as_posix())
     storage.migrate_data_layout(root)
     for path, raw in before.items():
@@ -208,18 +209,18 @@ def test_assessment_matches_old_and_current_spellings_of_the_same_preparation(hi
     root = historical_study
     storage.migrate_data_layout(root)
     folder = root / f"runs/{PLAN_ID}/run_collaboration_0001"
-    output = folder / "output.json"
-    data = json.loads(output.read_text())
+    output = folder / "run_details.json"
+    data = read_json_file(output)
     data["source_path"] = canonical_data_path(data["source_path"])
-    output.write_text(json.dumps(data))
+    write_json_file(output, data)
     packet = folder / "artifacts/collaboration_input.json"
-    saved = json.loads(packet.read_text())
+    saved = read_json_file(packet)
     saved["packet"]["source_path"] = data["source_path"]
-    packet.write_text(json.dumps(saved))
+    write_json_file(packet, saved)
     diagnostic = folder / "artifacts/quotation_page_report.json"
-    saved = json.loads(diagnostic.read_text())
+    saved = read_json_file(diagnostic)
     saved["source_path"] = data["source_path"]
-    diagnostic.write_text(json.dumps(saved))
+    write_json_file(diagnostic, saved)
     # Represent a later C execution using today's spelling. Each individual
     # run still has an exact matching startup packet and unchanged source hash.
     storage.load_run_record(root, output.relative_to(root).as_posix())
@@ -230,8 +231,8 @@ def test_assessment_matches_old_and_current_spellings_of_the_same_preparation(hi
 def test_e_and_v_links_recognize_migrated_source_identity(historical_study):
     root = historical_study
     storage.migrate_data_layout(root)
-    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/output.json")
-    v = storage.load_run_record(root, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
+    v = storage.load_run_record(root, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     v["source_path"] = canonical_data_path(v["source_path"])
     assert validation.validate_run_links(v, input_run=e) == []
 
@@ -248,6 +249,6 @@ def test_cli_migrates_and_preserves_original_records(historical_study, capsys):
 def test_new_empty_project_has_clear_directories_without_fabricated_records(tmp_path):
     result = storage.migrate_data_layout(tmp_path)
     assert not result["moves"] and result["validated_runs"] == 0
-    assert (tmp_path / "data/dataset_building/review_drafts").is_dir()
+    assert (tmp_path / "data/dataset_building/datasets_for_review").is_dir()
     assert (tmp_path / "data/comparison/assessments").is_dir()
     assert not snapshot(tmp_path)

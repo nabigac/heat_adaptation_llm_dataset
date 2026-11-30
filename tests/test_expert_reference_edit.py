@@ -1,5 +1,7 @@
 """Exercise guided drafts, record selection, and preservation through real files."""
 
+from saved_json import read_json_file
+
 from copy import deepcopy
 import json
 
@@ -36,7 +38,7 @@ def reference_path(root):
 
 
 def read(root):
-    return json.loads(reference_path(root).read_text())
+    return read_json_file(reference_path(root))
 
 
 def write(root, reference):
@@ -59,7 +61,7 @@ def context():
 @pytest.mark.parametrize("kind", ["action", "issue"])
 def test_add_appends_next_id_preserving_existing_reference_and_other_files(project, kind, monkeypatch):
     monkeypatch.delenv("HF_TOKEN", raising=False)
-    model = project / "runs/plan_0001/run_extract_0001/output.json"
+    model = project / "runs/plan_0001/run_extract_0001/run_details.json"
     model.parent.mkdir(parents=True)
     model.write_text("Invalid model content must not be accessed.")
     before = read(project)

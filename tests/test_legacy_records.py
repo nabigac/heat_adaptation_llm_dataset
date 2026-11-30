@@ -5,6 +5,8 @@ parent snapshot models its original saved bytes; production history is never
 rewritten or relabeled by these readers.
 """
 
+from saved_json import verifier_snapshot, read_json_file, write_json_file
+
 import asyncio
 import hashlib
 import json
@@ -34,19 +36,18 @@ from test_run_storage import running
 def archived_labels(root):
     """Represent an intact earlier-format project before invoking new readers."""
     path = root / "data/registry/plans.json"
-    registry = json.loads(path.read_text())
+    registry = read_json_file(path)
     registry["plans"][0]["study_set"] = legacy_records.LEGACY_SAMPLE
-    path.write_text(json.dumps(registry))
-    for path in (root / f"runs/{PLAN_ID}").glob("*/output.json"):
-        record = json.loads(path.read_text())
+    write_json_file(path, registry)
+    for path in (root / f"runs/{PLAN_ID}").glob("*/run_details.json"):
+        record = read_json_file(path)
         record["purpose"] = legacy_records.LEGACY_PURPOSE
-        path.write_text(json.dumps(record))
+        write_json_file(path, record)
     for path in (root / f"runs/{PLAN_ID}").glob("run_verify_*/artifacts/verifier_input.json"):
-        saved = json.loads(path.read_text())
-        baseline = root / f"runs/{PLAN_ID}/{saved['input_run_id']}/output.json"
-        saved["input_run"] = json.loads(baseline.read_text())
-        saved["input_run_fingerprint"] = hashlib.sha256(baseline.read_bytes()).hexdigest()
-        path.write_text(json.dumps(saved))
+        saved = read_json_file(path)
+        baseline = root / f"runs/{PLAN_ID}/{saved['input_run_id']}/run_details.json"
+        saved.update(verifier_snapshot(baseline))
+        write_json_file(path, saved)
 
 
 def test_historical_run_loading_preserves_raw_records_and_verifier_snapshots(study):
@@ -54,9 +55,9 @@ def test_historical_run_loading_preserves_raw_records_and_verifier_snapshots(stu
     before = snapshot(study)
     assert documents.list_documents(study)[0]["study_set"] == "comparison"
     assert storage.load_registry(study)["plans"][0]["study_set"] == legacy_records.LEGACY_SAMPLE
-    for path in (study / f"runs/{PLAN_ID}").glob("*/output.json"):
+    for path in (study / f"runs/{PLAN_ID}").glob("*/run_details.json"):
         record = storage.load_run_record(study, path.relative_to(study).as_posix())
-        assert record == json.loads(path.read_text())
+        assert record == read_json_file(path)
         assert record["purpose"] == legacy_records.LEGACY_PURPOSE
     assert snapshot(study) == before
 
@@ -68,7 +69,7 @@ def test_new_assessment_can_select_archived_outputs_without_relabeling_them(stud
     data = metadata(study, path)
     assert data["schema_version"] == 2 and "purpose" not in data
     for run in data["runs"].values():
-        assert run["record_sha256"] == hashlib.sha256(before[run["record_path"]]).hexdigest()
+        assert run["run_details_sha256"] == hashlib.sha256(before[run["run_details_path"]]).hexdigest()
     assert assessment_validation.validate_assessment(study, PLAN_ID, "assessment_0001").valid
     assert all((study / name).read_bytes() == raw for name, raw in before.items())
 
@@ -81,13 +82,13 @@ def test_current_assessments_metrics_and_reports_can_use_archived_runs(study):
     before = snapshot(study)
     folder = metrics.calculate_metrics(study, PLAN_ID, "assessment_0001", require_complete=True)
     result_path = study / folder / "results.json"
-    result = json.loads(result_path.read_text())
+    result = read_json_file(result_path)
     assert result["purpose"] == "comparison"
     assert result["assessment"]["metadata"] == meta
     archived = snapshot(study / folder)
     assert metric_summaries.load_metric_snapshot(study, folder).result == result
     report_path = metric_summaries.summarize_metrics(study, [folder])
-    report = json.loads((study / report_path / "summary.json").read_text())
+    report = read_json_file(study / report_path / "summary.json")
     assert report["purpose"] == "comparison"
     # Only real run/registry history uses label adapters. Generated study
     # artifacts must satisfy their current schemas directly.
@@ -100,9 +101,9 @@ def test_current_assessments_metrics_and_reports_can_use_archived_runs(study):
 
 
 @pytest.mark.parametrize("command,flags", [
-    ("run_extract_mode", [PLAN_ID, "--source-path", SOURCE, "--profile", "fixture"]),
-    ("run_verify_mode", [PLAN_ID, "--profile", "fixture"]),
-    ("run_collaboration_mode", [PLAN_ID, "--source-path", SOURCE]),
+    ("run_extraction_workflow", [PLAN_ID, "--source-path", SOURCE, "--profile", "fixture"]),
+    ("run_verification_workflow", [PLAN_ID, "--profile", "fixture"]),
+    ("run_collaboration_workflow", [PLAN_ID, "--source-path", SOURCE]),
     ("create_assessment", [PLAN_ID]),
 ])
 @pytest.mark.parametrize("retired", [legacy_records.LEGACY_PURPOSE, legacy_records.LEGACY_EXTERNAL_PURPOSE])
@@ -112,7 +113,7 @@ def test_active_cli_rejects_retired_choices_before_creating_files(tmp_path, comm
     assert error.value.code == 2 and not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("command", ["run_extract_mode", "run_verify_mode", "run_collaboration_mode", "create_assessment"])
+@pytest.mark.parametrize("command", ["run_extraction_workflow", "run_verification_workflow", "run_collaboration_workflow", "create_assessment"])
 def test_active_help_exposes_supported_run_and_assessment_options(command, capsys):
     with pytest.raises(SystemExit) as error:
         cli.main([command, "--help"])

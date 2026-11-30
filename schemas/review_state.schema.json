@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:heat-adaptation:review-draft",
+  "$id": "urn:heat-adaptation:review-state",
   "title": "Editable plan review draft",
   "description": "A saved dataset-building answer with remaining open issues for expert review. Python checks source continuity and completion.",
   "type": "object",
@@ -10,7 +10,7 @@
     "plan_id",
     "review_id",
     "created_at",
-    "configuration",
+    "workflow",
     "review_scope",
     "source",
     "plan_data",
@@ -35,7 +35,7 @@
       "format": "date-time",
       "pattern": "(?:[Zz]|\\+00:00)$"
     },
-    "configuration": {
+    "workflow": {
       "enum": [
         "E",
         "E+V",
@@ -50,24 +50,26 @@
       "additionalProperties": false,
       "required": [
         "run_id",
-        "record_path",
-        "record_sha256",
+        "run_details_path",
+        "run_details_sha256",
         "selected_via",
         "preparation_path",
         "fingerprint",
         "document_sha256",
-        "page_count"
+        "page_count",
+        "extracted_dataset_path",
+        "extracted_dataset_sha256"
       ],
       "properties": {
         "run_id": {
           "type": "string",
           "pattern": "^run_(extract|verify|collaboration)_[0-9]+$"
         },
-        "record_path": {
+        "run_details_path": {
           "type": "string",
           "pattern": "\\S"
         },
-        "record_sha256": {
+        "run_details_sha256": {
           "type": "string",
           "pattern": "^[0-9a-f]{64}$"
         },
@@ -92,6 +94,12 @@
         "page_count": {
           "type": "integer",
           "minimum": 1
+        },
+        "extracted_dataset_path": {
+          "$ref": "#/$defs/text"
+        },
+        "extracted_dataset_sha256": {
+          "$ref": "#/$defs/sha256"
         }
       }
     },
@@ -186,6 +194,14 @@
       "else": {
         "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/else"
       }
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
     }
   }
 }

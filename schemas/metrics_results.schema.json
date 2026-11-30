@@ -3,7 +3,7 @@
   "title": "Per-plan assessment metrics",
   "description": "Calculated from exact validated inputs. Scientific correctness depends on expert judgments. Unavailable values remain null.",
   "type": "object", "additionalProperties": false,
-  "required": ["schema_version", "method_version", "calculation_id", "plan_id", "assessment_id", "purpose", "created_at", "assessment", "code_files", "review", "configurations", "paired_changes", "verifier_resolutions", "summary"],
+  "required": ["schema_version", "method_version", "calculation_id", "plan_id", "assessment_id", "purpose", "created_at", "assessment", "code_files", "review", "workflows", "paired_changes", "verifier_resolutions", "summary"],
   "properties": {
     "schema_version": {"const": 1, "type": "integer"},
     "method_version": {"const": 1, "type": "integer"},
@@ -19,10 +19,10 @@
         "metadata": {"$ref": "urn:heat-adaptation:assessment-metadata"},
         "files": {
           "type": "object", "additionalProperties": false,
-          "required": ["metadata.json", "action_scores.csv", "output_review.csv", "verifier_resolutions.csv"],
+          "required": ["metadata.json", "action_scores.csv", "extracted_action_review.csv", "verifier_resolutions.csv"],
           "properties": {
             "metadata.json": {"$ref": "#/$defs/sha256"}, "action_scores.csv": {"$ref": "#/$defs/sha256"},
-            "output_review.csv": {"$ref": "#/$defs/sha256"}, "verifier_resolutions.csv": {"$ref": "#/$defs/sha256"}
+            "extracted_action_review.csv": {"$ref": "#/$defs/sha256"}, "verifier_resolutions.csv": {"$ref": "#/$defs/sha256"}
           }
         }
       }
@@ -36,26 +36,26 @@
       "properties": {
         "complete": {"type": "boolean"},
         "pending": {"type": "array", "items": {
-          "type": "object", "additionalProperties": false, "required": ["table", "location", "message", "configuration"],
+          "type": "object", "additionalProperties": false, "required": ["table", "location", "message", "workflow"],
           "properties": {
-            "table": {"enum": ["action_scores.csv", "output_review.csv", "verifier_resolutions.csv"]},
+            "table": {"enum": ["action_scores.csv", "extracted_action_review.csv", "verifier_resolutions.csv"]},
             "location": {"$ref": "#/$defs/text"}, "message": {"$ref": "#/$defs/text"},
-            "configuration": {"enum": ["E", "E+V", "C", null]}
+            "workflow": {"enum": ["E", "E+V", "C", null]}
           }
         }},
         "readiness": {
           "type": "object", "additionalProperties": false,
-          "required": ["reference_actions", "output_support", "output_evidence", "verifier_resolutions"],
+          "required": ["reference_actions", "extracted_action_support", "extracted_action_evidence", "verifier_resolutions"],
           "properties": {
-            "reference_actions": {"$ref": "#/$defs/readiness"}, "output_support": {"$ref": "#/$defs/readiness"},
-            "output_evidence": {"$ref": "#/$defs/readiness"}, "verifier_resolutions": {"type": "boolean"}
+            "reference_actions": {"$ref": "#/$defs/readiness"}, "extracted_action_support": {"$ref": "#/$defs/readiness"},
+            "extracted_action_evidence": {"$ref": "#/$defs/readiness"}, "verifier_resolutions": {"type": "boolean"}
           }
         }
       }
     },
-    "configurations": {
+    "workflows": {
       "type": "object", "additionalProperties": false, "required": ["E", "E+V", "C"],
-      "properties": {"E": {"$ref": "#/$defs/configuration"}, "E+V": {"$ref": "#/$defs/configuration"}, "C": {"$ref": "#/$defs/configuration"}}
+      "properties": {"E": {"$ref": "#/$defs/workflow"}, "E+V": {"$ref": "#/$defs/workflow"}, "C": {"$ref": "#/$defs/workflow"}}
     },
     "paired_changes": {
       "type": "object", "additionalProperties": false, "required": ["E+V_minus_E", "C_minus_E+V"],
@@ -83,7 +83,7 @@
       "properties": {
         "value": {"type": ["number", "null"]}, "numerator": {"type": ["number", "null"], "minimum": 0},
         "denominator": {"type": ["integer", "null"], "minimum": 0},
-        "unit": {"enum": ["percent", "percentage_points", "activities", "issues", "resolutions", "seconds", "tokens"]},
+        "unit": {"enum": ["percent", "percentage_points", "actions", "issues", "resolutions", "seconds", "tokens"]},
         "status": {"enum": ["available", "pending", "unavailable", "not_applicable"]},
         "reason": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/text"}]}
       },
@@ -103,14 +103,14 @@
         "output_tokens": {"$ref": "#/$defs/measure"}, "total_tokens": {"$ref": "#/$defs/measure"}
       }
     },
-    "configuration": {
+    "workflow": {
       "type": "object", "additionalProperties": false,
-      "required": ["reference_action_count", "raw_output_record_count", "candidate_activity_groups", "total_output_activities", "score_distribution", "metrics"],
+      "required": ["reference_action_count", "extracted_record_count", "candidate_action_groups", "assessed_action_count", "score_distribution", "metrics"],
       "properties": {
         "reference_action_count": {"type": "integer", "minimum": 0},
-        "raw_output_record_count": {"type": "integer", "minimum": 0},
-        "candidate_activity_groups": {"type": "integer", "minimum": 0},
-        "total_output_activities": {"type": ["integer", "null"], "minimum": 0},
+        "extracted_record_count": {"type": "integer", "minimum": 0},
+        "candidate_action_groups": {"type": "integer", "minimum": 0},
+        "assessed_action_count": {"type": ["integer", "null"], "minimum": 0},
         "score_distribution": {"anyOf": [{"type": "null"}, {
           "type": "object", "additionalProperties": false, "required": ["0", "0.5", "1"],
           "properties": {"0": {"type": "integer", "minimum": 0}, "0.5": {"type": "integer", "minimum": 0}, "1": {"type": "integer", "minimum": 0}}

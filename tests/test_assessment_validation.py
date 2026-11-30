@@ -4,6 +4,8 @@ The source fixture exercises the saved C runner and strict E/V/C loaders. Manual
 judgments below are invented to test data integrity, never extraction quality.
 """
 
+from saved_json import read_json_file, write_json_file
+
 from copy import deepcopy
 import csv
 import hashlib
@@ -50,20 +52,20 @@ def change_row(root, path, name, **changes):
 def change_metadata(root, path, transform):
     data = metadata(root, path)
     transform(data)
-    (root / path / "metadata.json").write_text(json.dumps(data), encoding="utf-8")
+    write_json_file(root / path / "metadata.json", data)
 
 
 def finish(root, path):
     records = rows(root, path, "action_scores.csv")
     for row in records:
         matched = row["reference_action_id"] == "action_0001"
-        row.update(matched_output_action_ids='["action_0001"]' if matched else "[]",
+        row.update(matched_extracted_action_ids='["action_0001"]' if matched else "[]",
                    score="1" if matched else "0", reason="Fictional rubric judgment.")
     write_rows(root, path, "action_scores.csv", records)
-    records = rows(root, path, "output_review.csv")
+    records = rows(root, path, "extracted_action_review.csv")
     for row in records:
-        row.update(activity_supported="yes", evidence_adequate="yes", reason="Fictional source judgment.")
-    write_rows(root, path, "output_review.csv", records)
+        row.update(action_supported="yes", evidence_adequate="yes", reason="Fictional source judgment.")
+    write_rows(root, path, "extracted_action_review.csv", records)
     records = rows(root, path, "verifier_resolutions.csv")
     for row in records:
         row.update(confirmed="yes", reason="Fictional check of all grouped concerns.")
@@ -83,8 +85,8 @@ def test_new_assessment_is_valid_pending_and_read_only(assessment, monkeypatch):
     assert report.valid and not report.complete and report.problems == []
     assert report.pending and "included_attempts" not in report.data.metadata
     first = report.data.tables["action_scores.csv"][0]
-    assert first["score"] is None and first["matched_output_action_ids"] is None
-    assert report.data.tables["output_review.csv"][0]["activity_supported"] is None
+    assert first["score"] is None and first["matched_extracted_action_ids"] is None
+    assert report.data.tables["extracted_action_review.csv"][0]["action_supported"] is None
     assert all(not ready for ready in report.readiness["reference_actions"].values())
     assert report.readiness["verifier_resolutions"] is False
     assert report.data.fingerprints == {
@@ -102,8 +104,8 @@ def test_complete_review_retains_zero_and_omission(assessment):
     assert report.complete and report.pending == [] and report.problems == []
     assert all(all(value.values()) if isinstance(value, dict) else value for value in report.readiness.values())
     scores = report.data.tables["action_scores.csv"]
-    assert scores[1]["score"] == 0 and scores[1]["matched_output_action_ids"] == []
-    assert scores[0]["score"] == 1 and scores[0]["matched_output_action_ids"] == ["action_0001"]
+    assert scores[1]["score"] == 0 and scores[1]["matched_extracted_action_ids"] == []
+    assert scores[0]["score"] == 1 and scores[0]["matched_extracted_action_ids"] == ["action_0001"]
     assert "included_attempts" not in report.data.metadata
     assert snapshot(root) == before
 
@@ -113,12 +115,12 @@ def test_numeric_scores_and_normalized_judgments_are_parsed_only_in_memory(asses
     root, path = assessment
     finish(root, path)
     change_row(root, path, "action_scores.csv", score=score)
-    change_row(root, path, "output_review.csv", activity_supported=" YES ", evidence_adequate="Yes")
+    change_row(root, path, "extracted_action_review.csv", action_supported=" YES ", evidence_adequate="Yes")
     before = snapshot(root)
     report = check(root, path)
     assert report.complete
     assert report.data.tables["action_scores.csv"][0]["score"] == parsed
-    assert report.data.tables["output_review.csv"][0]["activity_supported"] == "yes"
+    assert report.data.tables["extracted_action_review.csv"][0]["action_supported"] == "yes"
     assert snapshot(root) == before
 
 
@@ -136,25 +138,25 @@ def test_invalid_scores_cannot_be_calculated(assessment, score):
 ])
 def test_invalid_match_links(assessment, value, message):
     root, path = assessment
-    change_row(root, path, "action_scores.csv", matched_output_action_ids=value)
+    change_row(root, path, "action_scores.csv", matched_extracted_action_ids=value)
     assert_invalid(check(root, path), message)
 
 
 def test_omission_cannot_have_positive_score_but_zero_can_link_a_wrong_answer(assessment):
     root, path = assessment
-    change_row(root, path, "action_scores.csv", matched_output_action_ids="[]", score="0.5")
+    change_row(root, path, "action_scores.csv", matched_extracted_action_ids="[]", score="0.5")
     assert_invalid(check(root, path), "omission")
-    change_row(root, path, "action_scores.csv", matched_output_action_ids='["action_0001"]', score="0")
+    change_row(root, path, "action_scores.csv", matched_extracted_action_ids='["action_0001"]', score="0")
     assert check(root, path).valid
 
 
-@pytest.mark.parametrize("table", ["action_scores.csv", "output_review.csv"])
-@pytest.mark.parametrize("field,value", [("configuration", "V"), ("run_id", "run_extract_9999")])
-def test_csv_rows_must_identify_the_selected_configuration(assessment, table, field, value):
+@pytest.mark.parametrize("table", ["action_scores.csv", "extracted_action_review.csv"])
+@pytest.mark.parametrize("field,value", [("workflow", "V"), ("run_id", "run_extract_9999")])
+def test_csv_rows_must_identify_the_selected_workflow(assessment, table, field, value):
     root, path = assessment
     change_row(root, path, table, **{field: value})
     report = check(root, path)
-    assert_invalid(report, "Use E" if field == "configuration" else "Run ID")
+    assert_invalid(report, "Use E" if field == "workflow" else "Run ID")
 
 
 @pytest.mark.parametrize("damage,message", [
@@ -181,84 +183,84 @@ def test_fixed_reference_rows_and_copied_context_are_protected(assessment, damag
 def test_all_output_records_need_group_coverage_but_missing_groups_remain_pending(assessment):
     root, path = assessment
     finish(root, path)
-    write_rows(root, path, "output_review.csv", [])
+    write_rows(root, path, "extracted_action_review.csv", [])
     report = check(root, path)
     assert report.valid and not report.complete
     assert len(report.pending) == 3
     assert all("do not yet cover" in pending.message for pending in report.pending)
-    assert not any(report.readiness["output_support"].values())
+    assert not any(report.readiness["extracted_action_support"].values())
 
 
 def test_one_bundled_output_record_may_be_split_into_distinct_activities(assessment):
     root, path = assessment
     finish(root, path)
-    records = rows(root, path, "output_review.csv")
-    split = {**records[0], "output_activity_id": "activity_0002", "activity_description": "Second bundled activity.", "evidence": "[]"}
+    records = rows(root, path, "extracted_action_review.csv")
+    split = {**records[0], "action_group_id": "group_0002", "action_description": "Second bundled activity.", "evidence": "[]"}
     records.append(split)
-    write_rows(root, path, "output_review.csv", records)
+    write_rows(root, path, "extracted_action_review.csv", records)
     assert check(root, path).complete
     # Reusing a model record is valid; reusing the group ID within E is not.
-    records[-1]["output_activity_id"] = records[0]["output_activity_id"]
-    write_rows(root, path, "output_review.csv", records)
-    assert_invalid(check(root, path), "unique within a configuration")
+    records[-1]["action_group_id"] = records[0]["action_group_id"]
+    write_rows(root, path, "extracted_action_review.csv", records)
+    assert_invalid(check(root, path), "unique within a workflow")
 
 
 def test_split_output_records_may_be_merged_and_matched_as_a_group(study):
-    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/output.json")
+    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
     another = deepcopy(e["plan_data"]["actions"][0])
     another.update(action_id="action_0002", action="A second record of the same fictional activity.")
     e["plan_data"]["actions"].append(another)
     publish(study, e, "extractor", 2)
-    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     v["plan_data"]["actions"].append(another)
     publish(study, v, "verifier", 2, input_run_id="run_extract_0002")
     path = create(study)
     finish(study, path)
-    records = rows(study, path, "output_review.csv")
+    records = rows(study, path, "extracted_action_review.csv")
     merged = []
     for row in records:
-        if row["configuration"] in {"E", "E+V"}:
-            if row["output_activity_id"] == "activity_0002":
+        if row["workflow"] in {"E", "E+V"}:
+            if row["action_group_id"] == "group_0002":
                 continue
-            row.update(output_action_ids='["action_0001", "action_0002"]', activity_description="Merged activity.")
+            row.update(extracted_action_ids='["action_0001", "action_0002"]', action_description="Merged activity.")
         merged.append(row)
-    write_rows(study, path, "output_review.csv", merged)
-    change_row(study, path, "action_scores.csv", matched_output_action_ids='["action_0001", "action_0002"]')
+    write_rows(study, path, "extracted_action_review.csv", merged)
+    change_row(study, path, "action_scores.csv", matched_extracted_action_ids='["action_0001", "action_0002"]')
     assert check(study, path).complete
     # An ID valid in E is still unknown in independent C.
-    merged[-1]["output_action_ids"] = '["action_0002"]'
-    write_rows(study, path, "output_review.csv", merged)
+    merged[-1]["extracted_action_ids"] = '["action_0002"]'
+    write_rows(study, path, "extracted_action_review.csv", merged)
     assert_invalid(check(study, path), "Unknown output IDs")
 
 
 @pytest.mark.parametrize("field,value,message", [
-    ("output_activity_id", " ", "nonblank"), ("output_action_ids", "[]", "at least one"),
-    ("output_action_ids", '["action_9999"]', "Unknown output IDs"),
-    ("activity_supported", "true", "yes, no, or undetermined"),
+    ("action_group_id", " ", "nonblank"), ("extracted_action_ids", "[]", "at least one"),
+    ("extracted_action_ids", '["action_9999"]', "Unknown output IDs"),
+    ("action_supported", "true", "yes, no, or undetermined"),
     ("evidence_adequate", "false", "yes, no, or undetermined"),
     ("evidence", "{}", "JSON list"), ("evidence", "[", "Invalid copied evidence"),
     ("evidence", '[{"quote":"Invented","page_numbers":[1]}]', "come from the linked"),
     ("evidence", '[{"quote":"We will plant 20 trees.","page_numbers":[true]}]', "come from the linked"),
 ])
-def test_invalid_output_review_values(assessment, field, value, message):
+def test_invalid_extracted_action_review_values(assessment, field, value, message):
     root, path = assessment
-    change_row(root, path, "output_review.csv", **{field: value})
+    change_row(root, path, "extracted_action_review.csv", **{field: value})
     assert_invalid(check(root, path), message)
 
 
-def test_unsupported_activity_cannot_have_adequate_evidence(assessment):
+def test_unsupported_group_cannot_have_adequate_evidence(assessment):
     root, path = assessment
     finish(root, path)
-    change_row(root, path, "output_review.csv", activity_supported="no")
-    assert_invalid(check(root, path), "unsupported activity")
-    change_row(root, path, "output_review.csv", evidence_adequate="no")
+    change_row(root, path, "extracted_action_review.csv", action_supported="no")
+    assert_invalid(check(root, path), "unsupported action")
+    change_row(root, path, "extracted_action_review.csv", evidence_adequate="no")
     assert check(root, path).complete
 
 
 @pytest.mark.parametrize("table,field", [
-    ("action_scores.csv", "reason"), ("action_scores.csv", "matched_output_action_ids"),
-    ("output_review.csv", "reason"), ("output_review.csv", "output_action_ids"),
-    ("output_review.csv", "activity_description"), ("verifier_resolutions.csv", "reason"),
+    ("action_scores.csv", "reason"), ("action_scores.csv", "matched_extracted_action_ids"),
+    ("extracted_action_review.csv", "reason"), ("extracted_action_review.csv", "extracted_action_ids"),
+    ("extracted_action_review.csv", "action_description"), ("verifier_resolutions.csv", "reason"),
 ])
 def test_missing_manual_values_are_pending_and_never_zero(assessment, table, field):
     root, path = assessment
@@ -270,8 +272,8 @@ def test_missing_manual_values_are_pending_and_never_zero(assessment, table, fie
 
 
 @pytest.mark.parametrize("table,field,readiness", [
-    ("output_review.csv", "activity_supported", "output_support"),
-    ("output_review.csv", "evidence_adequate", "output_evidence"),
+    ("extracted_action_review.csv", "action_supported", "extracted_action_support"),
+    ("extracted_action_review.csv", "evidence_adequate", "extracted_action_evidence"),
     ("verifier_resolutions.csv", "confirmed", "verifier_resolutions"),
 ])
 def test_undetermined_judgment_is_valid_uncertainty_and_still_pending(assessment, table, field, readiness):
@@ -309,7 +311,7 @@ def test_only_exact_eligible_v_claims_can_be_reviewed(assessment, damage, messag
 
 
 def test_no_v_resolution_claims_is_valid_without_fabricated_judgments(study):
-    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     v["plan_issues"]["issues"][0].update(issue_status="open", resolved_by=None, resolution=None)
     publish(study, v, "verifier", 2, input_run_id="run_extract_0001")
     path = create(study)
@@ -320,8 +322,8 @@ def test_no_v_resolution_claims_is_valid_without_fabricated_judgments(study):
 
 def test_newer_runs_do_not_change_the_assessment_selection(assessment):
     root, path = assessment
-    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/output.json")
-    v = storage.load_run_record(root, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
+    v = storage.load_run_record(root, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     publish(root, e, "extractor", 2)
     publish(root, v, "verifier", 2, input_run_id="run_extract_0002")
     clone_c(root, 2)
@@ -334,12 +336,12 @@ def test_newer_runs_do_not_change_the_assessment_selection(assessment):
 
 def test_a_changed_e_v_pair_is_invalid_even_with_updated_run_fingerprints(assessment):
     root, path = assessment
-    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/output.json")
+    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
     publish(root, e, "extractor", 2)
     def change(data):
         selected = data["runs"]["E"]
-        selected.update(run_id="run_extract_0002", record_path=f"runs/{PLAN_ID}/run_extract_0002/output.json")
-        selected["record_sha256"] = hashlib.sha256((root / selected["record_path"]).read_bytes()).hexdigest()
+        selected.update(run_id="run_extract_0002", run_details_path=f"runs/{PLAN_ID}/run_extract_0002/run_details.json")
+        selected["run_details_sha256"] = hashlib.sha256((root / selected["run_details_path"]).read_bytes()).hexdigest()
     change_metadata(root, path, change)
     assert_invalid(check(root, path), "not linked")
 
@@ -354,15 +356,15 @@ def test_sample_membership_does_not_change_a_comparison_assessment(assessment):
     root, path = assessment
     registry = storage.load_registry(root)
     registry["plans"][0]["study_set"] = "comparison"
-    (root / "data/registry/plans.json").write_text(json.dumps(registry))
+    write_json_file(root / "data/registry/plans.json", registry)
     before = snapshot(root)
     assert check(root, path).valid
     assert snapshot(root) == before
 
 
 def test_zero_output_records_needs_no_invented_review_rows(study):
-    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/output.json")
-    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
+    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     for record in (e, v):
         record["plan_data"]["actions"] = []
         record["plan_issues"]["issues"] = []
@@ -372,13 +374,13 @@ def test_zero_output_records_needs_no_invented_review_rows(study):
     finish(study, path)
     records = rows(study, path, "action_scores.csv")
     for row in records:
-        if row["configuration"] in {"E", "E+V"}:
-            row.update(matched_output_action_ids="[]", score="0")
+        if row["workflow"] in {"E", "E+V"}:
+            row.update(matched_extracted_action_ids="[]", score="0")
     write_rows(study, path, "action_scores.csv", records)
     report = check(study, path)
     assert report.complete
-    assert len(report.data.tables["output_review.csv"]) == 1
-    assert report.readiness["output_support"]["E"] is True
+    assert len(report.data.tables["extracted_action_review.csv"]) == 1
+    assert report.readiness["extracted_action_support"]["E"] is True
 
 
 @pytest.mark.parametrize("damage", [
@@ -393,8 +395,8 @@ def test_invalid_metadata_and_provenance_are_rejected(assessment, damage):
         elif damage == "extra": data["extra"] = 1
         elif damage == "reference_path": data["reference"]["path"] = "elsewhere.json"
         elif damage == "freeze_path": data["reference"]["freeze_path"] = "elsewhere.json"
-        elif damage == "run_path": data["runs"]["E"]["record_path"] = "elsewhere.json"
-        elif damage == "run_hash": data["runs"]["C"]["record_sha256"] = "0" * 64
+        elif damage == "run_path": data["runs"]["E"]["run_details_path"] = "elsewhere.json"
+        elif damage == "run_hash": data["runs"]["C"]["run_details_sha256"] = "0" * 64
         elif damage == "source_hash": data["source"]["fingerprint"] = "0" * 64
         elif damage == "source_count": data["source"]["page_count"] += 1
         elif damage == "source_path": data["source"]["preparation_path"] = "elsewhere.json"
@@ -431,22 +433,22 @@ def test_missing_assessment_files_are_invalid(assessment, name):
 def test_changed_saved_inputs_and_evidence_are_invalid(assessment, damage):
     root, path = assessment
     data = metadata(root, path)
-    if damage == "run": file = root / data["runs"]["C"]["record_path"]
+    if damage == "run": file = root / data["runs"]["C"]["run_details_path"]
     elif damage == "reference": file = root / data["reference"]["path"]
     elif damage == "freeze": file = root / data["reference"]["freeze_path"]
     elif damage == "supporting_evidence":
         file = next((root / f"runs/{PLAN_ID}/run_collaboration_0001/artifacts").glob("collaboration_input.json"))
     elif damage.endswith(("_candidate", "_code")):
-        configuration, kind = damage.rsplit("_", 1)
-        folder = (root / data["runs"][configuration]["record_path"]).parent
+        workflow, kind = damage.rsplit("_", 1)
+        folder = (root / data["runs"][workflow]["run_details_path"]).parent
         if kind == "candidate":
-            report = json.loads((folder / "validation_report.json").read_text())
+            report = read_json_file(folder / "validation_report.json")
             file = root / (report["repaired_response_path"] or report["raw_response_path"])
-            candidate = json.loads(file.read_text())
+            candidate = read_json_file(file)
             candidate["plan_data"]["actions"][0]["action"] = "Changed preserved answer."
-            file.write_text(json.dumps(candidate))
+            write_json_file(file, candidate)
         else:
-            manifest = json.loads((folder / "artifacts/code_fingerprints.json").read_text())
+            manifest = read_json_file(folder / "artifacts/code_fingerprints.json")
             (folder / "artifacts/code" / next(iter(manifest["sha256"]))).write_bytes(b"changed archive")
         assert not check(root, path).valid
         return
@@ -518,7 +520,7 @@ def test_changes_during_validation_require_a_retry(assessment, monkeypatch, targ
     original = review._read_csv
     def edited(*args, **kwargs):
         result = original(*args, **kwargs)
-        file = root / path / "action_scores.csv" if target == "csv" else root / f"runs/{PLAN_ID}/run_extract_0001/output.json"
+        file = root / path / "action_scores.csv" if target == "csv" else root / f"runs/{PLAN_ID}/run_extract_0001/run_details.json"
         file.write_bytes(file.read_bytes() + b"\n")
         return result
     monkeypatch.setattr(review, "_read_csv", edited)

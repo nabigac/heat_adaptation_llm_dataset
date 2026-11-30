@@ -17,14 +17,14 @@ import storage
 import validation
 
 
-CONFIGURATIONS = assessment_validation.CONFIGURATIONS
+WORKFLOWS = assessment_validation.WORKFLOWS
 METRIC_UNITS = {
-    "action_score_percentage": "percent", "unsupported_action_count": "activities",
+    "action_score_percentage": "percent", "unsupported_action_count": "actions",
     "adequate_evidence_percentage": "percent", "open_issue_count": "issues",
     "runtime_seconds": "seconds", "input_tokens": "tokens", "output_tokens": "tokens", "total_tokens": "tokens",
 }
 SUMMARY_COLUMNS = (
-    "plan_id", "assessment_id", "calculation_id", "scope", "configuration", "metric",
+    "plan_id", "assessment_id", "calculation_id", "scope", "workflow", "metric",
     "value", "unit", "numerator", "denominator", "status", "reason",
 )
 
@@ -55,29 +55,29 @@ def _observed_sum(values, unit):
     return _measure(total, unit)
 
 
-def _configuration(report, configuration):
+def _workflow(report, workflow):
     data = report.data
-    scores = [row for row in data.tables["action_scores.csv"] if row["configuration"] == configuration]
-    groups = [row for row in data.tables["output_review.csv"] if row["configuration"] == configuration]
-    run = data.runs[configuration]
+    scores = [row for row in data.tables["action_scores.csv"] if row["workflow"] == workflow]
+    groups = [row for row in data.tables["extracted_action_review.csv"] if row["workflow"] == workflow]
+    run = data.runs[workflow]
     reference_count = len(data.reference["plan_data"]["actions"])
-    scoring_ready = report.readiness["reference_actions"][configuration]
-    support_ready = report.readiness["output_support"][configuration]
-    evidence_ready = report.readiness["output_evidence"][configuration]
+    scoring_ready = report.readiness["reference_actions"][workflow]
+    support_ready = report.readiness["extracted_action_support"][workflow]
+    evidence_ready = report.readiness["extracted_action_evidence"][workflow]
     # Candidate rows become the denominator only after support/group review.
-    # A raw model record may contain several activities, or repeat another one.
+    # A raw model record may contain several actions, or repeat another one.
     output_count = len(groups) if support_ready else None
     distribution = {str(score): sum(row["score"] == score for row in scores) for score in (0, 0.5, 1)} if scoring_ready else None
     action_score = (_percentage(sum(row["score"] for row in scores), reference_count) if scoring_ready
                     else _pending("percent", "Reference matches, scores, or reasons remain pending.", denominator=reference_count))
-    unsupported = (_measure(sum(row["activity_supported"] == "no" for row in groups), "activities", denominator=output_count)
-                   if support_ready else _pending("activities", "Output grouping, support, or reasons remain pending."))
+    unsupported = (_measure(sum(row["action_supported"] == "no" for row in groups), "actions", denominator=output_count)
+                   if support_ready else _pending("actions", "Output grouping, support, or reasons remain pending."))
     adequate = (_percentage(sum(row["evidence_adequate"] == "yes" for row in groups), output_count) if evidence_ready
                 else _pending("percent", "Output grouping, support, evidence, or reasons remain pending.", denominator=output_count))
     # E+V includes the shared extractor exactly once. C's model_calls already
     # contain coordinator and worker calls; summing budget/worker totals again
     # would count those same calls twice. Elapsed C time includes parallel work.
-    cost_runs = [data.runs["E"], run] if configuration == "E+V" else [run]
+    cost_runs = [data.runs["E"], run] if workflow == "E+V" else [run]
     calls = [call for source in cost_runs for call in source["model_calls"]]
     input_tokens = _observed_sum([call["input_tokens"] for call in calls], "tokens")
     output_tokens = _observed_sum([call["output_tokens"] for call in calls], "tokens")
@@ -86,8 +86,8 @@ def _configuration(report, configuration):
         input_tokens = _observed_sum([], "tokens")
         output_tokens = _observed_sum([], "tokens")
     return {
-        "reference_action_count": reference_count, "raw_output_record_count": len(run["plan_data"]["actions"]),
-        "candidate_activity_groups": len(groups), "total_output_activities": output_count,
+        "reference_action_count": reference_count, "extracted_record_count": len(run["plan_data"]["actions"]),
+        "candidate_action_groups": len(groups), "assessed_action_count": output_count,
         "score_distribution": distribution,
         "metrics": {
             "action_score_percentage": action_score, "unsupported_action_count": unsupported,
@@ -100,11 +100,11 @@ def _configuration(report, configuration):
     }
 
 
-def _contrast(configurations, before, after):
+def _contrast(workflows, before, after):
     differences = {}
     for name, unit in METRIC_UNITS.items():
-        left = configurations[before]["metrics"][name]
-        right = configurations[after]["metrics"][name]
+        left = workflows[before]["metrics"][name]
+        right = workflows[after]["metrics"][name]
         unit = "percentage_points" if unit == "percent" else unit
         if left["status"] == right["status"] == "available":
             differences[name] = _measure(right["value"] - left["value"], unit)
@@ -125,7 +125,7 @@ def summarize_assessment(report: assessment_validation.AssessmentValidation) -> 
     """
     if not report.valid:
         raise ValueError("Metric calculation requires a valid assessment.")
-    configurations = {configuration: _configuration(report, configuration) for configuration in CONFIGURATIONS}
+    workflows = {workflow: _workflow(report, workflow) for workflow in WORKFLOWS}
     claims = report.data.tables["verifier_resolutions.csv"]
     if not claims:
         resolutions = _measure(None, "resolutions", status="not_applicable", reason="There are no eligible V resolution claims.",
@@ -136,10 +136,10 @@ def summarize_assessment(report: assessment_validation.AssessmentValidation) -> 
     else:
         resolutions = _pending("resolutions", "V resolution confirmations or reasons remain pending.", denominator=len(claims))
     return {
-        "configurations": configurations,
+        "workflows": workflows,
         "paired_changes": {
-            "E+V_minus_E": _contrast(configurations, "E", "E+V"),
-            "C_minus_E+V": _contrast(configurations, "E+V", "C"),
+            "E+V_minus_E": _contrast(workflows, "E", "E+V"),
+            "C_minus_E+V": _contrast(workflows, "E+V", "C"),
         },
         "verifier_resolutions": resolutions,
     }
@@ -147,13 +147,13 @@ def summarize_assessment(report: assessment_validation.AssessmentValidation) -> 
 
 def metric_rows(result):
     """Use the same per-plan measures in CSV exports and cross-plan reports."""
-    for configuration, data in result["configurations"].items():
+    for workflow, data in result["workflows"].items():
         for name, measure in data["metrics"].items():
-            yield "configuration", configuration, name, measure
-        total = data["total_output_activities"]
-        measure = (_measure(total, "activities") if total is not None
-                   else _pending("activities", "Output grouping/support review remains pending."))
-        yield "configuration", configuration, "total_output_activities", measure
+            yield "workflow", workflow, name, measure
+        total = data["assessed_action_count"]
+        measure = (_measure(total, "actions") if total is not None
+                   else _pending("actions", "Output grouping/support review remains pending."))
+        yield "workflow", workflow, "assessed_action_count", measure
     for comparison, data in result["paired_changes"].items():
         for name, measure in data["metrics"].items():
             yield "paired_change", comparison, name, measure
@@ -163,8 +163,8 @@ def metric_rows(result):
 def _summary_bytes(result):
     """Long-form CSV keeps each value's status, unit, and denominator together."""
     identity = {key: result[key] for key in ("plan_id", "assessment_id", "calculation_id")}
-    rows = [{**identity, "scope": scope, "configuration": configuration, "metric": name, **measure}
-            for scope, configuration, name, measure in metric_rows(result)]
+    rows = [{**identity, "scope": scope, "workflow": workflow, "metric": name, **measure}
+            for scope, workflow, name, measure in metric_rows(result)]
     return assessments._csv_bytes(SUMMARY_COLUMNS, rows)
 
 

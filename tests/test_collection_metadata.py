@@ -3,6 +3,8 @@
 All documents live in temporary projects. The tests protect saved input snapshots
 and distinguish a preparation's recorded status from whether its files validate.
 """
+
+from saved_json import write_json_file
 # These cases use real registry/preparation files in temporary projects. They
 # separate corrections for future collection work from earlier saved snapshots,
 # and protect comparison exposure from being hidden by a study-set edit.
@@ -62,9 +64,9 @@ def test_list_displays_the_saved_status_without_changing_files(
     project, tmp_path, capsys, kind, expected_status,
 ):
     entry = register_plan(project, tmp_path, kind=kind or "blank")
-    record_path = None
+    run_details_path = None
     if kind is not None:
-        _, record_path = documents.prepare_document(project, entry["plan_id"], ocr_enabled=False)
+        _, run_details_path = documents.prepare_document(project, entry["plan_id"], ocr_enabled=False)
     before = file_snapshot(project)
 
     rows = documents.list_documents(project)
@@ -74,8 +76,8 @@ def test_list_displays_the_saved_status_without_changing_files(
 
     assert expected_status in output.out
     assert "Example Heat Plan" in output.out
-    if record_path is not None:
-        assert f"Preparation: {record_path}" in output.out
+    if run_details_path is not None:
+        assert f"Preparation: {run_details_path}" in output.out
     assert output.err == ""
     assert file_snapshot(project) == before
     assert "preparation_status" not in storage.load_registry(project)["plans"][0]
@@ -105,14 +107,14 @@ def test_list_reports_damaged_linked_inputs_instead_of_inventing_readiness(
     project, tmp_path, capsys, damage,
 ):
     entry = register_plan(project, tmp_path, kind="drawing")
-    preparation, record_path = documents.prepare_document(project, entry["plan_id"], ocr_enabled=False)
+    preparation, run_details_path = documents.prepare_document(project, entry["plan_id"], ocr_enabled=False)
     if damage == "json":
-        (project / record_path).write_text("{broken", encoding="utf-8")
+        (project / run_details_path).write_text("{broken", encoding="utf-8")
     elif damage == "identity":
         preparation["document_sha256"] = "b" * 64
-        (project / record_path).write_text(json.dumps(preparation), encoding="utf-8")
+        write_json_file(project / run_details_path, preparation)
     else:
-        _, pages = storage.load_preparation(project, record_path)
+        _, pages = storage.load_preparation(project, run_details_path)
         (project / pages[0]["image_path"]).unlink()
     before = file_snapshot(project)
 
@@ -125,7 +127,7 @@ def test_list_reports_damaged_linked_inputs_instead_of_inventing_readiness(
 
 def test_partial_metadata_update_keeps_identity_other_fields_and_saved_work(project, tmp_path):
     entry = register_plan(project, tmp_path, kind="drawing")
-    _, record_path = documents.prepare_document(project, entry["plan_id"], ocr_enabled=False)
+    _, run_details_path = documents.prepare_document(project, entry["plan_id"], ocr_enabled=False)
     before = file_snapshot(project)
 
     updated, changed = documents.update_document_metadata(
@@ -138,7 +140,7 @@ def test_partial_metadata_update_keeps_identity_other_fields_and_saved_work(proj
     assert updated["plan_title"] == "Corrected Heat Plan — 2026"
     for field in ("plan_id", "source_url", "date_accessed", "study_set", "pdf_path", "document_sha256"):
         assert updated[field] == entry[field]
-    assert updated["prepared_source_path"] == record_path
+    assert updated["prepared_source_path"] == run_details_path
     after = file_snapshot(project)
     assert {path: data for path, data in after.items() if path != "data/registry/plans.json"} == {
         path: data for path, data in before.items() if path != "data/registry/plans.json"
@@ -207,7 +209,7 @@ def test_unknown_plan_and_empty_update_do_not_write_files(project, tmp_path):
 
 def test_comparison_membership_update_preserves_saved_work(project, tmp_path):
     entry = register_plan(project, tmp_path)
-    run = project / "runs/plan_0001/run_extract_0001/output.json"
+    run = project / "runs/plan_0001/run_extract_0001/run_details.json"
     run.parent.mkdir(parents=True)
     run.write_text('{"purpose": "comparison", "fixture": "retained historical work"}\n')
     before = file_snapshot(project)
@@ -231,7 +233,7 @@ def test_saved_model_work_keeps_its_bytes_and_prevents_study_set_changes(project
     # The placeholder file here represents saved activity; this test does not run
     # a model or require its output to be a valid successful run.
     entry = register_plan(project, tmp_path, study_set="expansion")
-    run = project / "runs/plan_0001/run_extract_0001/output.json"
+    run = project / "runs/plan_0001/run_extract_0001/run_details.json"
     run.parent.mkdir(parents=True)
     run.write_text('{"fixture": "retained model work"}\n', encoding="utf-8")
     with pytest.raises(ValueError, match="after model work"):

@@ -5,6 +5,8 @@ fictional returned words. A separate cached-model case checks actual pixels.
 Neither type of test establishes coding accuracy on government plans.
 """
 
+from saved_json import read_json_file, write_json_file
+
 import asyncio
 import copy
 import hashlib
@@ -40,11 +42,11 @@ facts = saved_tests.facts
 
 def enable_ocr(root, *, enabled=True):
     path = root / "configs/profiles.json"
-    config = json.loads(path.read_text())
+    config = read_json_file(path)
     config["document_tools"].update(ocr_enabled=enabled,
         ocr_engine="easyocr" if enabled else None, ocr_language="en" if enabled else None,
         image_render_dpi=144)
-    path.write_text(json.dumps(config))
+    write_json_file(path, config)
 
 
 @pytest.fixture
@@ -73,18 +75,18 @@ def recognition(monkeypatch):
     return state
 
 
-def toolset(root, record_path, **options):
+def toolset(root, run_details_path, **options):
     return document_tools.RunDocumentTools(root, loop.PLAN_ID, source_path=loop.SOURCE,
-                                          run_record_path=record_path, **options)
+                                          run_details_path=run_details_path, **options)
 
 
 def sources(root):
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in (root / "data").rglob("*") if p.is_file()}
 
 
-def server(root, record_path):
+def server(root, run_details_path):
     return document_tools.create_document_tool_server(root, loop.PLAN_ID,
-        source_path=loop.SOURCE, run_record_path=record_path)
+        source_path=loop.SOURCE, run_details_path=run_details_path)
 
 
 def test_page_ocr_saves_exact_reading_image_settings_and_report_without_source_changes(project, active_run, recognition):
@@ -99,7 +101,7 @@ def test_page_ocr_saves_exact_reading_image_settings_and_report_without_source_c
     image = (project / result["image_path"]).read_bytes()
     with Image.open(BytesIO(image)) as png:
         assert png.size == (200, 200)  # Original 100 PDF points rendered at saved 144 DPI.
-    report = json.loads((project / result["report_path"]).read_text())
+    report = read_json_file(project / result["report_path"])
     assert report["status"] == "succeeded" and report["error"] is None
     assert report["image_sha256"] == hashlib.sha256(image).hexdigest()
     assert report["text_sha256"] == hashlib.sha256(recognition.text.encode()).hexdigest()
@@ -157,7 +159,7 @@ def test_failed_reading_preserves_diagnostics_without_inventing_empty_text(proje
         recognition.error = document_tools.OcrError("No usable text; blankness remains unconfirmed.")
     with pytest.raises(document_tools.DocumentToolError, match="Saved OCR report"):
         toolset(project, active_run).run_ocr(1)
-    report = json.loads(((project / active_run).parent / "artifacts/ocr/request_0001/result.json").read_text())
+    report = read_json_file((project / active_run).parent / "artifacts/ocr/request_0001/result.json")
     assert report["status"] == "failed" and report["error"] and report["text_path"] is None
     assert (report["image_path"] is None) == (failure == "rendering")
     if report["image_path"] is not None:
@@ -182,9 +184,9 @@ def test_ocr_uses_saved_settings_and_frozen_original_pdf(project, active_run, re
 def test_other_source_record_cannot_bind_ocr(project, active_run):
     # Keep the JSON structurally valid, but select a different saved preparation.
     path = project / active_run
-    record = json.loads(path.read_text())
+    record = read_json_file(path)
     record["source_path"] = loop.SOURCE.replace("02", "01")
-    path.write_text(json.dumps(record))
+    write_json_file(path, record)
     with pytest.raises(document_tools.DocumentToolError):
         toolset(project, active_run)
 
@@ -201,25 +203,25 @@ def test_completed_record_cannot_bind_ocr_or_create_new_files(project, active_ru
 
 def test_unsupported_engine_is_rejected_without_substituting_easyocr(project, active_run, recognition):
     path = project / active_run
-    record = json.loads(path.read_text())
+    record = read_json_file(path)
     record["settings"]["document_tools"]["ocr_engine"] = "fictional-engine"
-    path.write_text(json.dumps(record))
+    write_json_file(path, record)
     with pytest.raises(document_tools.DocumentToolError, match="no fallback"):
         toolset(project, active_run)
     assert not recognition.loads
 
 
-@pytest.mark.parametrize("record_path", ["../output.json", "/tmp/output.json", "runs/plan_0099/reference_initial.json"])
-def test_run_selection_cannot_open_unrelated_files(project, active_run, record_path):
+@pytest.mark.parametrize("run_details_path", ["../run_details.json", "/tmp/run_details.json", "runs/plan_0099/reference_initial.json"])
+def test_run_selection_cannot_open_unrelated_files(project, active_run, run_details_path):
     with pytest.raises(document_tools.DocumentToolError):
-        toolset(project, record_path)
+        toolset(project, run_details_path)
 
 
 def test_version_disagreement_is_rejected_before_ocr(project, active_run, recognition):
     path = project / active_run
-    record = json.loads(path.read_text())
+    record = read_json_file(path)
     record["settings"]["environment"]["ocr_version"] = "fictional-other-version"
-    path.write_text(json.dumps(record))
+    write_json_file(path, record)
     with pytest.raises(document_tools.DocumentToolError, match="version differs"):
         toolset(project, active_run)
     assert not recognition.loads
@@ -282,9 +284,9 @@ def test_mcp_catalogue_declares_run_ocr_and_returns_schema_valid_text_with_paths
 
 def test_disabled_ocr_has_no_catalogue_entry_or_ocr_side_effects(project, active_run, recognition):
     path = project / active_run
-    record = json.loads(path.read_text())
+    record = read_json_file(path)
     record["settings"]["document_tools"].update(ocr_enabled=False, ocr_engine=None, ocr_language=None)
-    path.write_text(json.dumps(record))
+    write_json_file(path, record)
     async def exercise():
         async with Client(server(project, active_run)) as client:
             assert {t.name for t in (await client.list_tools()).tools} == {"get_page_text", "find_quote"}
@@ -334,7 +336,7 @@ def test_ocr_artifacts_cannot_follow_a_symlink_outside_the_bound_run(project, ac
 def test_saved_runner_delivers_actual_mcp_ocr_result_to_next_model_request(project, scripted, facts, recognition, run_record, monkeypatch):
     enable_ocr(project)
     monkeypatch.setattr(agents, "_document_client", lambda root, packet, **options:
-                        Client(server(root, options["run_record_path"]), read_timeout_seconds=5))
+                        Client(server(root, options["run_details_path"]), read_timeout_seconds=5))
     def catalogue_and_prompt(body):
         assert {tool["function"]["name"] for tool in body["tools"]} == {"get_page_text", "find_quote", "run_ocr"}
     def received_reading(body):
@@ -351,15 +353,15 @@ def test_saved_runner_delivers_actual_mcp_ocr_result_to_next_model_request(proje
                         loop.message(agents.FINAL_READY_SIGNAL), loop.message(loop.answer(run_record))]
     result = saved_tests.execute(project, scripted)
     assert result.record["status"] == "succeeded" and result.persistence_error is None
-    log = json.loads((project / result.record["tool_log_path"]).read_text())
+    log = read_json_file(project / result.record["tool_log_path"])
     assert len(log) == 1 and log[0]["tool"] == "run_ocr" and log[0]["error"] is None
-    assert storage.load_run_record(project, result.record_path) == result.record
+    assert storage.load_run_record(project, result.run_details_path) == result.record
 
 
 def test_ocr_storage_failure_stops_saved_execution_without_another_model_call(project, scripted, facts, recognition, monkeypatch):
     enable_ocr(project)
     monkeypatch.setattr(agents, "_document_client", lambda root, packet, **options:
-                        Client(server(root, options["run_record_path"]), read_timeout_seconds=5))
+                        Client(server(root, options["run_details_path"]), read_timeout_seconds=5))
     save = storage.save_run_file
     def fail(root, record, relative, raw):
         if relative.endswith("/ocr.txt"):
@@ -372,7 +374,7 @@ def test_ocr_storage_failure_stops_saved_execution_without_another_model_call(pr
     result = saved_tests.execute(project, scripted)
     assert result.record["status"] == "failed" and result.record["plan_data"] is None
     assert len(scripted.requests) == 1
-    log = json.loads((project / result.record["tool_log_path"]).read_text())
+    log = read_json_file(project / result.record["tool_log_path"])
     assert "Cannot preserve OCR evidence" in log[0]["error"]
 
 
@@ -380,7 +382,7 @@ def test_recognition_failure_can_remain_an_open_issue_in_a_successful_saved_run(
     enable_ocr(project)
     recognition.error = document_tools.OcrError("Controlled unreadable image.")
     monkeypatch.setattr(agents, "_document_client", lambda root, packet, **options:
-                        Client(server(root, options["run_record_path"]), read_timeout_seconds=5))
+                        Client(server(root, options["run_details_path"]), read_timeout_seconds=5))
     call = loop.call(name="run_ocr")
     call["function"]["arguments"] = {"page_number": 1}
     final = json.loads(loop.answer(run_record))
@@ -391,7 +393,7 @@ def test_recognition_failure_can_remain_an_open_issue_in_a_successful_saved_run(
     result = saved_tests.execute(project, scripted)
     assert result.record["status"] == "succeeded", result.record["error"]
     assert result.record["plan_issues"]["issues"][0]["issue_status"] == "open"
-    log = json.loads((project / result.record["tool_log_path"]).read_text())
+    log = read_json_file(project / result.record["tool_log_path"])
     assert log[0]["result"]["isError"] is True and "Saved OCR report" in log[0]["error"]
 
 
@@ -429,8 +431,8 @@ def test_real_mcp_subprocess_recognizes_image_only_page_and_saved_loop_forwards_
         profile_name=loop.PROFILE, purpose="comparison", _transport=scripted.transport))
     assert result.record["status"] == "succeeded", result.record["error"]
     assert result.persistence_error is None and len(scripted.requests) == 3
-    assert storage.load_run_record(project, result.record_path) == result.record
-    log = json.loads((project / result.record["tool_log_path"]).read_text())
+    assert storage.load_run_record(project, result.run_details_path) == result.record
+    log = read_json_file(project / result.record["tool_log_path"])
     assert log[0]["tool"] == "run_ocr" and log[0]["error"] is None
     assert sources(project) == before
 
@@ -438,9 +440,9 @@ def test_real_mcp_subprocess_recognizes_image_only_page_and_saved_loop_forwards_
 def test_timed_out_ocr_subprocess_stops_before_saved_run_is_finalized(project, scripted, facts, tmp_path, monkeypatch):
     enable_ocr(project)
     path = project / "configs/profiles.json"
-    config = json.loads(path.read_text())
+    config = read_json_file(path)
     config["document_tools"]["tool_timeout_seconds"] = 2
-    path.write_text(json.dumps(config))
+    write_json_file(path, config)
     marker = tmp_path / "recognition_started.json"
     program = tmp_path / "slow_ocr_server.py"
     program.write_text('''import json,os,time
@@ -459,7 +461,7 @@ raise SystemExit(document_tools.main())
         parameters = StdioServerParameters(command=sys.executable, args=[str(program),
             "--project-root", str(root), "--plan-id", packet.plan_id, "--source-path", packet.source_path,
             "--expected-source-fingerprint", packet.source_fingerprint,
-            "--run-record-path", options["run_record_path"]], cwd=root)
+            "--run-details-path", options["run_details_path"]], cwd=root)
         return Client(parameters, read_timeout_seconds=2)
     monkeypatch.setattr(agents, "_document_client", client)
     call = loop.call(name="run_ocr")
@@ -468,11 +470,11 @@ raise SystemExit(document_tools.main())
     result = saved_tests.execute(project, scripted)
     assert marker.is_file(), result.record["error"]  # Prove OCR actually started.
     assert result.record["status"] == "failed" and len(scripted.requests) == 1
-    pid = json.loads(marker.read_text())["pid"]
+    pid = read_json_file(marker)["pid"]
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)  # Observe stopped state; do not signal an unrelated process.
-    directory = (project / result.record_path).parent / "artifacts/ocr/request_0001"
+    directory = (project / result.run_details_path).parent / "artifacts/ocr/request_0001"
     assert (directory / "request.json").is_file() and (directory / "page.png").is_file()
     assert not (directory / "ocr.txt").exists()
-    log = json.loads((project / result.record["tool_log_path"]).read_text())
+    log = read_json_file(project / result.record["tool_log_path"])
     assert log[0]["error"] and log[0]["elapsed_seconds"] >= 2

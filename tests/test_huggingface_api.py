@@ -1,5 +1,7 @@
 """Exercise hosted protocol and saved execution with no real API or credentials."""
 
+from saved_json import read_json_file, write_json_file
+
 import asyncio
 from copy import deepcopy
 import json
@@ -495,11 +497,11 @@ def test_timeout_and_cancellation_keep_partial_received_bytes(settings, cancel):
 
 def hosted_project(root, provider="deepinfra", model=MODEL):
     path = root / "configs/profiles.json"
-    config = json.loads(path.read_text())
+    config = read_json_file(path)
     config["profiles"][0]["model"].update(name=model, execution_mode="hosted_api", api_service="huggingface",
         provider=provider, endpoint=hf.HF_ENDPOINT)
     config["profiles"][0]["context_limit"] = 262144
-    path.write_text(json.dumps(config))
+    write_json_file(path, config)
 
 
 @pytest.mark.parametrize("provider,model", [("deepinfra", MODEL)])
@@ -518,7 +520,7 @@ def test_saved_hosted_run_reuses_tools_validation_and_preserves_evidence(project
     saved = asyncio.run(agents.run_extractor(project, loop.PLAN_ID, source_path=loop.SOURCE,
         profile_name=loop.PROFILE, purpose="comparison", _transport=httpx.MockTransport(handler)))
     assert saved.record["status"] == "succeeded" and saved.persistence_error is None
-    assert storage.load_run_record(project, saved.record_path) == saved.record
+    assert storage.load_run_record(project, saved.run_details_path) == saved.record
     assert client.calls == [("get_page_text", {"page_number": 1})] and client.closed
     assert len(sent) == 3 and saved.record["model_calls"][0]["input_tokens"] == 100
     assert all(body["model"] == model + ":" + provider for body in sent)
@@ -529,13 +531,13 @@ def test_saved_hosted_run_reuses_tools_validation_and_preserves_evidence(project
     env = saved.record["settings"]["environment"]
     assert env["runtime"] == "huggingface_inference_providers" and env["hardware"] is None
     assert env["model_revision"] is None and env["quantization"] is None
-    folder = (project / saved.record_path).parent
+    folder = (project / saved.run_details_path).parent
     for file in folder.rglob('*'):
         if file.is_file():
             assert TOKEN.encode() not in file.read_bytes()
-    budget = json.loads((folder/'responses/attempt_01/token_budget.json').read_text())
+    budget = read_json_file(folder/'responses/attempt_01/token_budget.json')
     assert budget["verified_provider_count"] is False
-    assert json.loads((folder/'validation_report.json').read_text())["valid"]
+    assert read_json_file(folder/'validation_report.json')["valid"]
 
 
 @pytest.mark.parametrize("provider", ["deepinfra"])
@@ -554,11 +556,11 @@ def test_hosted_modes_do_not_accept_valid_json_with_missing_required_fields(proj
     assert saved.record["plan_data"] is None and saved.record["plan_issues"] is None
     assert len(sent) == 2 and not responses
     assert sent[-1]["response_format"]["type"] == "json_schema"
-    folder = (project / saved.record_path).parent
-    report = json.loads((folder/'validation_report.json').read_text())
+    folder = (project / saved.run_details_path).parent
+    report = read_json_file(folder/'validation_report.json')
     assert report["valid"] is False and report["remaining_errors"]
     assert (folder/'responses/response_02.txt').read_text() == '{}'
-    assert storage.load_run_record(project, saved.record_path) == saved.record
+    assert storage.load_run_record(project, saved.run_details_path) == saved.record
 
 
 @pytest.mark.parametrize("reason", ["missing-token", "outside-study"])
@@ -579,7 +581,7 @@ def test_hosted_pilot_setup_rejections_create_no_run(project, settings, monkeypa
             profile_name=loop.PROFILE, purpose="comparison" if reason == "outside-study" else "comparison",
             _transport=httpx.MockTransport(unexpected_request)))
     assert not sent
-    assert not list((project/'runs').glob('**/output.json'))
+    assert not list((project/'runs').glob('**/run_details.json'))
 
 
 @pytest.mark.parametrize("failure", ["duplicate-pages", "open-with-resolution"])
@@ -604,7 +606,7 @@ def test_saved_deepinfra_run_rejects_python_only_rules(project, settings, monkey
         profile_name=loop.PROFILE, purpose="comparison", _transport=transport))
     assert saved.record["status"] == "failed" and not replies
     assert saved.record["plan_data"] is None and saved.record["plan_issues"] is None
-    folder = (project / saved.record_path).parent
+    folder = (project / saved.run_details_path).parent
     assert (folder / "responses/response_02.txt").read_text() == raw_answer
-    report = json.loads((folder / "validation_report.json").read_text())
+    report = read_json_file(folder / "validation_report.json")
     assert not report["valid"] and report["remaining_errors"]

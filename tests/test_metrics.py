@@ -33,8 +33,8 @@ def report():
         ("E", [1] * 6 + [.5] * 2 + [0] * 2, 12, 2),
         ("E+V", [1] * 8 + [.5] * 2, 10, 0), ("C", [1] * 10, 8, 0),
     ):
-        scores.extend({"configuration": role, "score": score} for score in values)
-        groups.extend({"configuration": role, "activity_supported": "no" if number < unsupported else "yes",
+        scores.extend({"workflow": role, "score": score} for score in values)
+        groups.extend({"workflow": role, "action_supported": "no" if number < unsupported else "yes",
                        "evidence_adequate": "no" if number < 3 else "yes"} for number in range(count))
         runs[role] = {"plan_data": {"actions": [{}] * count},
                       "plan_issues": {"issues": [{"issue_status": "open"}] * {"E": 3, "E+V": 1, "C": 2}[role]},
@@ -45,15 +45,15 @@ def report():
                                 "elapsed_seconds": 100} for actor, tokens in zip(("coordinator", "worker_1", "worker_2"), (50, 60, 70))]
     runs["C"]["budget"] = {"reported_usage": {"input_tokens": 99999, "output_tokens": 99999}}
     data = review.AssessmentData({}, {"plan_data": {"actions": [{}] * 10}}, runs,
-                                {"action_scores.csv": scores, "output_review.csv": groups,
+                                {"action_scores.csv": scores, "extracted_action_review.csv": groups,
                                  "verifier_resolutions.csv": [{"confirmed": answer} for answer in ("yes", "yes", "no")]}, {})
-    readiness = {name: dict.fromkeys(metrics.CONFIGURATIONS, True) for name in ("reference_actions", "output_support", "output_evidence")}
+    readiness = {name: dict.fromkeys(metrics.WORKFLOWS, True) for name in ("reference_actions", "extracted_action_support", "extracted_action_evidence")}
     readiness["verifier_resolutions"] = True
     return review.AssessmentValidation(data, [], [], readiness)
 
 
-def measure(result, configuration, name):
-    return result["configurations"][configuration]["metrics"][name]
+def measure(result, workflow, name):
+    return result["workflows"][workflow]["metrics"][name]
 
 
 def test_design_example_quality_counts_and_denominators(report):
@@ -61,13 +61,13 @@ def test_design_example_quality_counts_and_denominators(report):
     assert measure(result, "E", "action_score_percentage")["value"] == 70
     assert measure(result, "E", "action_score_percentage")["numerator"] == 7
     assert measure(result, "E", "action_score_percentage")["denominator"] == 10
-    assert result["configurations"]["E"]["score_distribution"] == {"0": 2, "0.5": 2, "1": 6}
+    assert result["workflows"]["E"]["score_distribution"] == {"0": 2, "0.5": 2, "1": 6}
     assert measure(result, "E", "unsupported_action_count")["value"] == 2
     assert measure(result, "E", "unsupported_action_count")["denominator"] == 12
     assert measure(result, "E", "adequate_evidence_percentage")["value"] == 75
     assert measure(result, "E", "adequate_evidence_percentage")["numerator"] == 9
     assert measure(result, "E", "adequate_evidence_percentage")["denominator"] == 12
-    assert [measure(result, role, "open_issue_count")["value"] for role in metrics.CONFIGURATIONS] == [3, 1, 2]
+    assert [measure(result, role, "open_issue_count")["value"] for role in metrics.WORKFLOWS] == [3, 1, 2]
     assert result["verifier_resolutions"]["numerator"] == 2 and result["verifier_resolutions"]["denominator"] == 3
 
 
@@ -92,7 +92,7 @@ def test_paired_changes_have_direction_and_percentage_point_units(report):
     assert first["total_tokens"]["value"] == 33
 
 
-@pytest.mark.parametrize("role", metrics.CONFIGURATIONS)
+@pytest.mark.parametrize("role", metrics.WORKFLOWS)
 @pytest.mark.parametrize("field", ["input_tokens", "output_tokens", "elapsed_seconds"])
 def test_missing_required_observation_keeps_only_affected_totals_unavailable(report, role, field):
     if field == "elapsed_seconds":
@@ -103,15 +103,15 @@ def test_missing_required_observation_keeps_only_affected_totals_unavailable(rep
         metric = field
     result = metrics.summarize_assessment(report)
     affected = {role, "E+V"} if role == "E" else {role}
-    for configuration in metrics.CONFIGURATIONS:
-        current = measure(result, configuration, metric)
-        assert current["status"] == ("unavailable" if configuration in affected else "available")
-        if configuration in affected:
+    for workflow in metrics.WORKFLOWS:
+        current = measure(result, workflow, metric)
+        assert current["status"] == ("unavailable" if workflow in affected else "available")
+        if workflow in affected:
             assert current["value"] is None
             if field != "elapsed_seconds":
-                assert measure(result, configuration, "total_tokens")["value"] is None
+                assert measure(result, workflow, "total_tokens")["value"] is None
                 other = "output_tokens" if field == "input_tokens" else "input_tokens"
-                assert measure(result, configuration, other)["status"] == "available"
+                assert measure(result, workflow, other)["status"] == "available"
 
 
 def test_explicit_zero_usage_and_duration_are_available(report):
@@ -123,7 +123,7 @@ def test_explicit_zero_usage_and_duration_are_available(report):
     assert measure(result, "E", "total_tokens")["status"] == "available"
 
 
-@pytest.mark.parametrize("role", metrics.CONFIGURATIONS)
+@pytest.mark.parametrize("role", metrics.WORKFLOWS)
 def test_absent_call_records_cannot_establish_zero_usage(report, role):
     report.data.runs[role]["model_calls"] = []
     result = metrics.summarize_assessment(report)
@@ -149,11 +149,11 @@ def test_pending_reference_review_does_not_erase_completed_other_measures(report
 
 
 def test_unsettled_support_withholds_group_denominator_and_relevant_quality(report):
-    report.readiness["output_support"]["E"] = report.readiness["output_evidence"]["E"] = False
-    report.data.tables["output_review.csv"][0]["activity_supported"] = "undetermined"
+    report.readiness["extracted_action_support"]["E"] = report.readiness["extracted_action_evidence"]["E"] = False
+    report.data.tables["extracted_action_review.csv"][0]["action_supported"] = "undetermined"
     result = metrics.summarize_assessment(report)
-    assert result["configurations"]["E"]["total_output_activities"] is None
-    assert result["configurations"]["E"]["candidate_activity_groups"] == 12
+    assert result["workflows"]["E"]["assessed_action_count"] is None
+    assert result["workflows"]["E"]["candidate_action_groups"] == 12
     for name in ("unsupported_action_count", "adequate_evidence_percentage"):
         assert measure(result, "E", name)["status"] == "pending"
         assert measure(result, "E", name)["denominator"] is None
@@ -161,7 +161,7 @@ def test_unsettled_support_withholds_group_denominator_and_relevant_quality(repo
 
 
 def test_pending_evidence_retains_confirmed_group_denominator(report):
-    report.readiness["output_evidence"]["E"] = False
+    report.readiness["extracted_action_evidence"]["E"] = False
     result = metrics.summarize_assessment(report)
     assert measure(result, "E", "adequate_evidence_percentage")["status"] == "pending"
     assert measure(result, "E", "adequate_evidence_percentage")["denominator"] == 12
@@ -193,18 +193,18 @@ def test_zero_reference_denominator_is_not_a_zero_percentage(report):
 
 def test_no_output_activities_has_zero_unsupported_count_and_undefined_evidence_percentage(report):
     report.data.runs["C"]["plan_data"]["actions"] = []
-    report.data.tables["output_review.csv"] = [row for row in report.data.tables["output_review.csv"] if row["configuration"] != "C"]
+    report.data.tables["extracted_action_review.csv"] = [row for row in report.data.tables["extracted_action_review.csv"] if row["workflow"] != "C"]
     result = metrics.summarize_assessment(report)
-    assert result["configurations"]["C"]["total_output_activities"] == 0
+    assert result["workflows"]["C"]["assessed_action_count"] == 0
     assert measure(result, "C", "unsupported_action_count")["value"] == 0
     assert measure(result, "C", "adequate_evidence_percentage")["status"] == "not_applicable"
 
 
-def test_confirmed_activity_groups_supply_denominator_instead_of_raw_records(report):
+def test_confirmed_group_groups_supply_denominator_instead_of_raw_records(report):
     report.data.runs["E"]["plan_data"]["actions"] = [{}] * 50
     result = metrics.summarize_assessment(report)
-    assert result["configurations"]["E"]["raw_output_record_count"] == 50
-    assert result["configurations"]["E"]["total_output_activities"] == 12
+    assert result["workflows"]["E"]["extracted_record_count"] == 50
+    assert result["workflows"]["E"]["assessed_action_count"] == 12
     assert measure(result, "E", "adequate_evidence_percentage")["denominator"] == 12
 
 

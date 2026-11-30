@@ -1,18 +1,18 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:heat-adaptation:dataset-contents",
+  "$id": "urn:heat-adaptation:dataset-build-details",
   "title": "Combined dataset contents and provenance",
-  "description": "Completion record listing exact review versions, a common recorded extraction workflow, clean-data counts, and fingerprints.",
+  "description": "Completion record listing exact review versions, a common recorded extraction workflow_definition, clean-data counts, and fingerprints.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "schema_version",
     "dataset_id",
     "created_at",
-    "configuration",
-    "review_scope",
     "workflow",
-    "workflow_sha256",
+    "review_scope",
+    "workflow_definition",
+    "workflow_definition_sha256",
     "plans",
     "dataset",
     "assembly_code_files"
@@ -31,7 +31,7 @@
       "format": "date-time",
       "pattern": "(?:[Zz]|\\+00:00)$"
     },
-    "configuration": {
+    "workflow": {
       "enum": [
         "E",
         "E+V",
@@ -41,12 +41,12 @@
     "review_scope": {
       "const": "open_issues_only"
     },
-    "workflow": {
+    "workflow_definition": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "definition_version",
-        "configuration",
+        "workflow",
         "stages"
       ],
       "properties": {
@@ -54,7 +54,7 @@
           "type": "integer",
           "const": 1
         },
-        "configuration": {
+        "workflow": {
           "enum": [
             "E",
             "E+V",
@@ -102,7 +102,7 @@
         }
       }
     },
-    "workflow_sha256": {
+    "workflow_definition_sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     },
@@ -140,27 +140,37 @@
             "type": "object",
             "additionalProperties": false,
             "required": [
-              "reviewed_plan.json",
-              "review_record.json",
-              "review_draft.json",
-              "source_run.json"
+              "expert_reviewed_dataset.json",
+              "completed_review_details.json",
+              "inputs/dataset_for_review.json",
+              "inputs/review_setup.json",
+              "inputs/inputs/run_details.json",
+              "inputs/inputs/extracted_dataset.json"
             ],
             "properties": {
-              "reviewed_plan.json": {
+              "expert_reviewed_dataset.json": {
                 "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
+                "pattern": "^[a-f0-9]{64}$"
               },
-              "review_record.json": {
+              "completed_review_details.json": {
                 "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
+                "pattern": "^[a-f0-9]{64}$"
               },
-              "review_draft.json": {
+              "inputs/dataset_for_review.json": {
                 "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
+                "pattern": "^[a-f0-9]{64}$"
               },
-              "source_run.json": {
+              "inputs/review_setup.json": {
                 "type": "string",
-                "pattern": "^[0-9a-f]{64}$"
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "inputs/inputs/run_details.json": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "inputs/inputs/extracted_dataset.json": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
               }
             }
           }

@@ -22,9 +22,9 @@
           "result_path": {"$ref": "#/$defs/text"},
           "package_files": {
             "type": "object", "minProperties": 1,
-            "required": ["results.json", "summary.csv", "assessment_inputs/metadata.json", "assessment_inputs/action_scores.csv", "assessment_inputs/output_review.csv", "assessment_inputs/verifier_resolutions.csv"],
+            "required": ["results.json", "summary.csv", "assessment_inputs/metadata.json", "assessment_inputs/action_scores.csv", "assessment_inputs/extracted_action_review.csv", "assessment_inputs/verifier_resolutions.csv"],
             "additionalProperties": {"$ref": "#/$defs/sha256"},
-            "propertyNames": {"type": "string", "pattern": "^(results\\.json|summary\\.csv|assessment_inputs/(metadata\\.json|action_scores\\.csv|output_review\\.csv|verifier_resolutions\\.csv)|code/(src/[a-z_]+\\.py|schemas/[a-z_]+\\.schema\\.json|pyproject\\.toml|uv\\.lock))$"}
+            "propertyNames": {"type": "string", "pattern": "^(results\\.json|summary\\.csv|assessment_inputs/(metadata\\.json|action_scores\\.csv|extracted_action_review\\.csv|verifier_resolutions\\.csv)|code/(src/[a-z_]+\\.py|schemas/[a-z_]+\\.schema\\.json|pyproject\\.toml|uv\\.lock))$"}
           }
         }
       }
@@ -44,14 +44,14 @@
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "aggregate": {
       "type": "object", "additionalProperties": false,
-      "required": ["scope", "configuration", "metric", "aggregation", "value", "unit", "status", "reason", "numerator", "denominator", "contributing_plan_count", "contributing_plans", "excluded_plans"],
+      "required": ["scope", "workflow", "metric", "aggregation", "value", "unit", "status", "reason", "numerator", "denominator", "contributing_plan_count", "contributing_plans", "excluded_plans"],
       "properties": {
-        "scope": {"enum": ["configuration", "paired_change", "verifier_resolution"]},
-        "configuration": {"enum": ["E", "E+V", "C", "E+V_minus_E", "C_minus_E+V"]},
-        "metric": {"enum": ["action_score_percentage", "unsupported_action_count", "adequate_evidence_percentage", "open_issue_count", "runtime_seconds", "input_tokens", "output_tokens", "total_tokens", "total_output_activities", "expert_confirmed_verifier_resolutions"]},
+        "scope": {"enum": ["workflow", "paired_change", "verifier_resolution"]},
+        "workflow": {"enum": ["E", "E+V", "C", "E+V_minus_E", "C_minus_E+V"]},
+        "metric": {"enum": ["action_score_percentage", "unsupported_action_count", "adequate_evidence_percentage", "open_issue_count", "runtime_seconds", "input_tokens", "output_tokens", "total_tokens", "assessed_action_count", "expert_confirmed_verifier_resolutions"]},
         "aggregation": {"enum": ["mean", "sum", "confirmed_over_claimed"]},
         "value": {"type": ["number", "null"]},
-        "unit": {"enum": ["percent", "percentage_points", "activities", "issues", "resolutions", "seconds", "tokens"]},
+        "unit": {"enum": ["percent", "percentage_points", "actions", "issues", "resolutions", "seconds", "tokens"]},
         "status": {"enum": ["available", "pending", "unavailable", "not_applicable"]},
         "reason": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/text"}]},
         "numerator": {"type": ["number", "null"], "minimum": 0},

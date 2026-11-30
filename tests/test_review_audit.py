@@ -1,5 +1,7 @@
 """Regression cases found during the complete plan-to-dataset code review."""
 
+from saved_json import read_json_file, write_json_file
+
 from copy import deepcopy
 import json
 
@@ -26,7 +28,7 @@ from test_saved_extractor import facts
     ("01Z", "00.9+00:00", False), ("00z", "00.1+00:00", True),
 ])
 def test_c_timestamp_order_uses_actual_utc_times(study, start, end, valid):
-    record = storage.load_run_record(study, f"runs/{PLAN_ID}/run_collaboration_0001/output.json")
+    record = storage.load_run_record(study, f"runs/{PLAN_ID}/run_collaboration_0001/run_details.json")
     record.update(started_at="2026-11-25T00:00:" + start, ended_at="2026-11-25T00:00:" + end)
     if valid:
         collaboration_storage.validate_record(record)
@@ -37,16 +39,16 @@ def test_c_timestamp_order_uses_actual_utc_times(study, start, end, valid):
 
 @pytest.mark.parametrize("damage", ["missing_packet", "list_packet", "missing_field", "wrong_pages_type", "bool_page_number", "extra_field"])
 def test_malformed_c_preserved_input_is_a_readable_validation_failure(study, damage):
-    path = f"runs/{PLAN_ID}/run_collaboration_0001/output.json"
+    path = f"runs/{PLAN_ID}/run_collaboration_0001/run_details.json"
     file = study / f"runs/{PLAN_ID}/run_collaboration_0001/artifacts/collaboration_input.json"
-    data = json.loads(file.read_text())
+    data = read_json_file(file)
     if damage == "missing_packet": data.pop("packet")
     elif damage == "list_packet": data["packet"] = []
     elif damage == "missing_field": data["packet"].pop("profiles")
     elif damage == "wrong_pages_type": data["pages"] = {}
     elif damage == "bool_page_number": data["pages"][0]["page_number"] = True
     else: data["packet"]["unexpected"] = "Not preserved model input"
-    file.write_text(json.dumps(data))
+    write_json_file(file, data)
     before = snapshot(study)
     with pytest.raises(ValueError, match="[Pp]reserved C input|Saved C input"):
         storage.load_run_record(study, path)
@@ -59,18 +61,19 @@ def test_malformed_c_preserved_input_is_a_readable_validation_failure(study, dam
 def test_completed_review_public_snapshot_keeps_checked_exact_bytes(building):
     folder = complete(building)
     checked = plan_reviews.load_completed_review(building, PLAN_ID, "review_0001")
-    data, record = plan_reviews.load_reviewed_plan(building, PLAN_ID, "review_0001")
+    data, record = plan_reviews.load_expert_reviewed_dataset(building, PLAN_ID, "review_0001")
     assert checked.data == data and checked.record == record
-    assert checked.source_run == json.loads(checked.files["source_run.json"])
+    assert checked.source_run == storage.load_run_record(building, record["source"]["run_details_path"])
+    assert "inputs/inputs/extracted_dataset.json" in checked.files
     assert checked.files == {name: (building / folder / name).read_bytes() for name in plan_reviews.REVIEW_FILES}
 
 
-@pytest.mark.parametrize("product", ["reviewed_plan", "heat_action_dataset"])
+@pytest.mark.parametrize("product", ["expert_reviewed_dataset", "heat_action_dataset"])
 def test_new_cli_validators_are_read_only_and_reject_changed_artifacts(building, capsys, product):
     review = complete(building)
-    if product == "reviewed_plan":
-        args = ["validate_reviewed_plan", PLAN_ID, "--review-id", "review_0001"]
-        file = building / review / "reviewed_plan.json"
+    if product == "expert_reviewed_dataset":
+        args = ["validate_reviewed_dataset", PLAN_ID, "--review-id", "review_0001"]
+        file = building / review / "expert_reviewed_dataset.json"
     else:
         dataset = dataset_assembly.build_heat_action_dataset(building, [review])
         args = ["validate_heat_action_dataset", "dataset_0001"]
@@ -80,9 +83,9 @@ def test_new_cli_validators_are_read_only_and_reject_changed_artifacts(building,
     assert cli.main(args) == 0
     assert "validation passed" in capsys.readouterr().out
     assert snapshot(building) == before
-    data = json.loads(file.read_text())
+    data = read_json_file(file)
     data["unexpected"] = "Invalid edit"
-    file.write_text(json.dumps(data))
+    write_json_file(file, data)
     before = snapshot(building)
     assert cli.main(args) == 1
     assert "Error:" in capsys.readouterr().err

@@ -1,5 +1,7 @@
 """Check reference creation, CLI wiring, independence, and preservation of expert work."""
 
+from saved_json import read_json_file
+
 import json
 from pathlib import Path
 
@@ -42,7 +44,7 @@ def test_creates_guided_form_from_collection_without_model_outputs(
     project: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("HF_TOKEN", raising=False)
-    run = project / "runs/plan_0001/run_extract_0001/output.json"
+    run = project / "runs/plan_0001/run_extract_0001/run_details.json"
     run.parent.mkdir(parents=True)
     run.write_text("Invalid model output must never seed an expert reference.", encoding="utf-8")
     before = _file_contents(project)
@@ -50,7 +52,7 @@ def test_creates_guided_form_from_collection_without_model_outputs(
     path = expert_files.create_expert_reference(project, "plan_0001")
 
     assert path == "data/comparison/expert_references/plan_0001/expert_reference.json"
-    reference = json.loads((project / path).read_text(encoding="utf-8"))
+    reference = read_json_file(project / path)
     assert reference["schema_version"] == 1
     assert reference["plan_id"] == "plan_0001"
     assert "prepared_by" not in reference
@@ -104,7 +106,7 @@ def test_copies_current_registered_collection_details(project: Path) -> None:
 
     expert_files.create_expert_reference(project, "plan_0001")
 
-    metadata = json.loads(_reference_path(project).read_text())["plan_data"]["metadata"]
+    metadata = read_json_file(_reference_path(project))["plan_data"]["metadata"]
     assert metadata["plan_title"] == "Corrected title"
     assert metadata["source_url"] == "https://example.org/corrected.pdf"
     assert metadata["date_accessed"] == "2026-11-20"
@@ -226,7 +228,7 @@ def test_cli_creates_form_without_name_capture(
     assert "TODO:" in output.out
     assert "before viewing model outputs" in output.out
     assert output.err == ""
-    reference = json.loads(_reference_path(project).read_text())
+    reference = read_json_file(_reference_path(project))
     assert "prepared_by" not in reference
 
 

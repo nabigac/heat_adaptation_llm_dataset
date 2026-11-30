@@ -1,5 +1,7 @@
 """Exercise separate C contracts and source-only loading with fictional PDFs."""
 
+from saved_json import read_json_file, write_json_file
+
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -22,24 +24,24 @@ from storage import PreparationValidationError
 @pytest.fixture
 def configured(project):
     config_file = project / "configs/profiles.json"
-    config = json.loads(config_file.read_text())
+    config = read_json_file(config_file)
     base = config["profiles"][0]
     for actor, model in MODELS.items():
         profile = deepcopy(base)
         profile.update(name=actor, stage="coordinator" if actor == "coordinator" else "worker")
         profile["model"]["name"] = model
         config["profiles"].append(profile)
-    config_file.write_text(json.dumps(config))
-    (project / "configs/collaboration.json").write_text(json.dumps({"schema_version": 1, "profiles": [{
+    write_json_file(config_file, config)
+    write_json_file(project / "configs/collaboration.json", {"schema_version": 1, "profiles": [{
         "name": DEFAULT_COLLABORATION_PROFILE, "agents": {actor: actor for actor in MODELS},
         "limits": {"max_model_requests": 21, "max_document_tool_calls": 60,
                    "max_elapsed_seconds": 5400, "max_estimated_tokens": 22020096},
-    }]}))
+    }]})
     return project
 
 
 def test_source_builder_ignores_baseline_and_expert_files_and_writes_nothing(configured):
-    for name in (f"runs/{PLAN_ID}/run_extract_0001/output.json",
+    for name in (f"runs/{PLAN_ID}/run_extract_0001/run_details.json",
                  f"data/comparison/expert_references/{PLAN_ID}/expert_reference.json"):
         path = configured / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -55,9 +57,9 @@ def test_source_builder_ignores_baseline_and_expert_files_and_writes_nothing(con
 @pytest.mark.parametrize("damage", ["same_model", "wrong_worker_role", "different_prompts", "no_final_time", "no_final_tokens", "unknown_name"])
 def test_invalid_binding_and_limits_fail_before_source_assembly(configured, damage):
     path = configured / "configs/profiles.json"
-    config = json.loads(path.read_text())
+    config = read_json_file(path)
     cpath = configured / "configs/collaboration.json"
-    collaboration = json.loads(cpath.read_text())
+    collaboration = read_json_file(cpath)
     if damage == "same_model":
         config["profiles"][-1]["model"]["name"] = MODELS["worker_1"]
     elif damage == "wrong_worker_role":
@@ -70,17 +72,17 @@ def test_invalid_binding_and_limits_fail_before_source_assembly(configured, dama
         collaboration["profiles"][0]["limits"]["max_estimated_tokens"] = 1
     else:
         collaboration["profiles"][0]["agents"]["worker_1"] = "missing-profile"
-    path.write_text(json.dumps(config))
-    cpath.write_text(json.dumps(collaboration))
+    write_json_file(path, config)
+    write_json_file(cpath, collaboration)
     with pytest.raises(ValueError):
         load_collaboration_configuration(configured)
 
 
 def test_comparison_sample_supplies_c_input(configured):
     path = configured / 'data/registry/plans.json'
-    registry = json.loads(path.read_text())
+    registry = read_json_file(path)
     registry['plans'][0]['study_set'] = 'comparison'
-    path.write_text(json.dumps(registry))
+    write_json_file(path, registry)
     packet = build_collaboration_input(configured, PLAN_ID, source_path=SOURCE)
     assert packet.plan_id == PLAN_ID and packet.source_path == SOURCE
 
@@ -161,8 +163,8 @@ def test_original_and_expanded_worker_contracts_reject_missing_result_fields():
 
 def test_c_keeps_the_baseline_issue_rules_apart_from_agent_identities():
     root = Path(__file__).resolve().parents[1] / "schemas"
-    baseline = json.loads((root / "agent_response.schema.json").read_text())
-    collaboration = json.loads((root / "collaboration_response.schema.json").read_text())
+    baseline = read_json_file(root / "agent_response.schema.json")
+    collaboration = read_json_file(root / "collaboration_response.schema.json")
     issue = deepcopy(collaboration["$defs"]["issue"])
     for field in ("issue_origin", "resolved_by"):
         issue["properties"][field]["enum"] = baseline["$defs"]["issue"]["properties"][field]["enum"]

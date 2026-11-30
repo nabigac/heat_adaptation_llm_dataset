@@ -253,7 +253,7 @@ def prepare_document(
     ocr_enabled: bool = True,
     ocr_language: str = DEFAULT_OCR_LANGUAGE,
 ) -> tuple[dict, str]:
-    """Return (preparation, record_path) after saving a new attempt and registry link.
+    """Return (preparation, preparation_path) after saving a new attempt and registry link.
 
     Known PDF-reading failures are saved with status failed. Identity, validation,
     and storage errors raise exceptions. A failed preparation is still a saved
@@ -350,7 +350,7 @@ def prepare_document(
         "status": status,
         "problem": problem,
     }
-    record_path = storage.save_preparation(root, preparation, pages, artifacts=artifacts)
+    preparation_path = storage.save_preparation(root, preparation, pages, artifacts=artifacts)
 
     # Copy each registry entry before changing the selected link. Completed
     # preparation files remain unchanged, including a previous successful attempt.
@@ -358,7 +358,7 @@ def prepare_document(
     for entry in registry["plans"]:
         updated_entry = dict(entry)
         if entry["plan_id"] == plan_id:
-            updated_entry["prepared_source_path"] = record_path
+            updated_entry["prepared_source_path"] = preparation_path
         updated_plans.append(updated_entry)
     try:
         storage.save_registry(root, dict(registry, plans=updated_plans))
@@ -366,11 +366,11 @@ def prepare_document(
         # These are separate saves, not one transaction. Retain the completed pair
         # if linking fails or the registry replacement outcome is uncertain.
         error.add_note(
-            f"Completed preparation retained at {record_path}. "
+            f"Completed preparation retained at {preparation_path}. "
             "Inspect the registry before recovery; a retry uses a new preparation folder."
         )
         raise
-    return preparation, record_path
+    return preparation, preparation_path
 
 
 def _prepare_page_fallbacks(

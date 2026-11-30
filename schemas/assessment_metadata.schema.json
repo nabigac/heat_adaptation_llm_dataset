@@ -4,46 +4,165 @@
   "description": "Exact selected runs and frozen reference for manual CSV review. Creation records no expert judgments and calculates no metrics.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "assessment_id", "plan_id", "created_at", "notes", "reference", "source", "runs", "instructions"],
+  "required": [
+    "schema_version",
+    "assessment_id",
+    "plan_id",
+    "created_at",
+    "notes",
+    "reference",
+    "source",
+    "runs",
+    "instructions"
+  ],
   "properties": {
-    "schema_version": {"type": "integer", "const": 2},
-    "assessment_id": {"type": "string", "pattern": "^assessment_[0-9]+$"},
-    "plan_id": {"$ref": "#/$defs/text"},
-    "created_at": {"type": "string", "format": "date-time", "pattern": "(?:[Zz]|\\+00:00)$"},
-    "notes": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/text"}]},
+    "schema_version": {
+      "type": "integer",
+      "const": 2
+    },
+    "assessment_id": {
+      "type": "string",
+      "pattern": "^assessment_[0-9]+$"
+    },
+    "plan_id": {
+      "$ref": "#/$defs/text"
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "(?:[Zz]|\\+00:00)$"
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/$defs/text"
+        }
+      ]
+    },
     "reference": {
-      "type": "object", "additionalProperties": false,
-      "required": ["path", "sha256", "freeze_path", "freeze_sha256"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256",
+        "freeze_path",
+        "freeze_sha256"
+      ],
       "properties": {
-        "path": {"$ref": "#/$defs/text"}, "sha256": {"$ref": "#/$defs/sha256"},
-        "freeze_path": {"$ref": "#/$defs/text"}, "freeze_sha256": {"$ref": "#/$defs/sha256"}
+        "path": {
+          "$ref": "#/$defs/text"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "freeze_path": {
+          "$ref": "#/$defs/text"
+        },
+        "freeze_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
       }
     },
     "source": {
-      "type": "object", "additionalProperties": false,
-      "required": ["preparation_path", "fingerprint", "document_sha256", "page_count"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preparation_path",
+        "fingerprint",
+        "document_sha256",
+        "page_count"
+      ],
       "properties": {
-        "preparation_path": {"$ref": "#/$defs/text"},
-        "fingerprint": {"$ref": "#/$defs/sha256"}, "document_sha256": {"$ref": "#/$defs/sha256"},
-        "page_count": {"type": "integer", "minimum": 1}
+        "preparation_path": {
+          "$ref": "#/$defs/text"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "document_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "page_count": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
     "runs": {
-      "type": "object", "additionalProperties": false, "required": ["E", "E+V", "C"],
-      "properties": {"E": {"$ref": "#/$defs/run"}, "E+V": {"$ref": "#/$defs/run"}, "C": {"$ref": "#/$defs/run"}}
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "E",
+        "E+V",
+        "C"
+      ],
+      "properties": {
+        "E": {
+          "$ref": "#/$defs/run"
+        },
+        "E+V": {
+          "$ref": "#/$defs/run"
+        },
+        "C": {
+          "$ref": "#/$defs/run"
+        }
+      }
     },
-    "instructions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/text"}}
+    "instructions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    }
   },
   "$defs": {
-    "text": {"type": "string", "pattern": "\\S"},
-    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "run": {
-      "type": "object", "additionalProperties": false,
-      "required": ["run_id", "record_path", "record_sha256", "selected_via"],
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "run_id",
+        "run_details_path",
+        "run_details_sha256",
+        "selected_via",
+        "extracted_dataset_path",
+        "extracted_dataset_sha256"
+      ],
       "properties": {
-        "run_id": {"type": "string", "pattern": "^run_(extract|verify|collaboration)_[0-9]+$"},
-        "record_path": {"$ref": "#/$defs/text"}, "record_sha256": {"$ref": "#/$defs/sha256"},
-        "selected_via": {"enum": ["explicit", "latest_successful", "verifier_link"]}
+        "run_id": {
+          "type": "string",
+          "pattern": "^run_(extract|verify|collaboration)_[0-9]+$"
+        },
+        "run_details_path": {
+          "$ref": "#/$defs/text"
+        },
+        "run_details_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "selected_via": {
+          "enum": [
+            "explicit",
+            "latest_successful",
+            "verifier_link"
+          ]
+        },
+        "extracted_dataset_path": {
+          "$ref": "#/$defs/text"
+        },
+        "extracted_dataset_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
       }
     }
   }

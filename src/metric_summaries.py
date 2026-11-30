@@ -21,7 +21,7 @@ import validation
 
 
 SUMMARY_COLUMNS = (
-    "summary_id", "level", "scope", "configuration", "metric", "aggregation", "plan_id",
+    "summary_id", "level", "scope", "workflow", "metric", "aggregation", "plan_id",
     "value", "unit", "numerator", "denominator", "status", "reason",
     "contributing_plan_count", "contributing_plans", "excluded_plans",
 )
@@ -129,7 +129,7 @@ def _recheck_snapshots(root, snapshots):
         assessments._recheck_inputs(root, snapshot.result["plan_id"], snapshot.result["assessment"]["metadata"])
 
 
-def _aggregate(scope, configuration, name, observations):
+def _aggregate(scope, workflow, name, observations):
     unit = observations[0][1]["unit"]
     if any(measure["unit"] != unit for _, measure in observations):
         raise ValueError("Selected measures must use compatible units.")
@@ -164,7 +164,7 @@ def _aggregate(scope, configuration, name, observations):
         if all(measure["denominator"] is not None for _, measure in accepted):
             denominator = sum(measure["denominator"] for _, measure in accepted)
     return {
-        "scope": scope, "configuration": configuration, "metric": name, "aggregation": aggregation,
+        "scope": scope, "workflow": workflow, "metric": name, "aggregation": aggregation,
         "value": value, "unit": unit, "status": status, "reason": reason,
         "numerator": numerator, "denominator": denominator,
         "contributing_plan_count": len(accepted), "contributing_plans": [plan_id for plan_id, _ in accepted],
@@ -173,7 +173,7 @@ def _aggregate(scope, configuration, name, observations):
 
 
 def aggregate_results(results: list[dict]) -> list[dict]:
-    """Combine validated per-plan results without pooling activity percentages."""
+    """Combine validated per-plan results without pooling action percentages."""
     if not isinstance(results, list) or not results:
         raise ValueError("Select at least one saved metric result.")
     if len({result["plan_id"] for result in results}) != len(results):
@@ -183,17 +183,17 @@ def aggregate_results(results: list[dict]) -> list[dict]:
         raise ValueError("Select supported comparison results using the same calculation method.")
     groups = defaultdict(list)
     for result in sorted(results, key=lambda item: item["plan_id"]):
-        for scope, configuration, name, measure in metrics.metric_rows(result):
-            groups[scope, configuration, name].append((result["plan_id"], measure))
+        for scope, workflow, name, measure in metrics.metric_rows(result):
+            groups[scope, workflow, name].append((result["plan_id"], measure))
     return [_aggregate(*key, observations) for key, observations in groups.items()]
 
 
 def _summary_bytes(report, results):
     rows = []
     for result in results:
-        for scope, configuration, name, measure in metrics.metric_rows(result):
+        for scope, workflow, name, measure in metrics.metric_rows(result):
             rows.append({"summary_id": report["summary_id"], "level": "per_plan", "scope": scope,
-                         "configuration": configuration, "metric": name, "aggregation": "none",
+                         "workflow": workflow, "metric": name, "aggregation": "none",
                          "plan_id": result["plan_id"], **measure})
     for measure in report["aggregates"]:
         rows.append({"summary_id": report["summary_id"], "level": "aggregate", **measure,

@@ -4,6 +4,8 @@ Most cases call the real runner. Disclosure-only cases simulate runner results
 to test the terminal boundary independently. No paid model requests are made.
 """
 
+from saved_json import read_json_file, write_json_file
+
 import asyncio
 import copy
 import json
@@ -32,7 +34,7 @@ COMMAND = Path(__file__).resolve().parents[1] / ".venv/bin/heat-adaptation-llm-d
 
 def arguments(root, **changes):
     values = {"profile": verifier.PROFILE, "purpose": "comparison", **changes}
-    return ["run_verify_mode", loop.PLAN_ID, "--project-root", str(root),
+    return ["run_verification_workflow", loop.PLAN_ID, "--project-root", str(root),
             *(value for key, item in values.items() for value in ("--" + key, str(item)))]
 
 
@@ -48,13 +50,13 @@ def connected_cli(monkeypatch, scripted):
 
 
 def output_record(root, number=1):
-    return root / f"runs/{loop.PLAN_ID}/run_verify_{number:04d}/output.json"
+    return root / f"runs/{loop.PLAN_ID}/run_verify_{number:04d}/run_details.json"
 
 
 def test_cli_verifies_latest_e_without_a_source_flag_and_reports_the_actual_input(
     project, baseline, scripted, connected_cli, capsys,
 ):
-    before = (project / baseline.record_path).read_bytes()
+    before = (project / baseline.run_details_path).read_bytes()
     verifier.prepare_replies(scripted, verifier.answer(baseline.record))
     assert cli.main(arguments(project)) == 0
     output = capsys.readouterr()
@@ -62,17 +64,17 @@ def test_cli_verifies_latest_e_without_a_source_flag_and_reports_the_actual_inpu
     assert record["status"] == "succeeded" and record["input_run_id"] == baseline.record["run_id"]
     assert "Starting verifier" in output.out and "Status: succeeded" in output.out
     assert "Extractor input: run_extract_0001" in output.out
-    assert "run_verify_0001/output.json" in output.out and "Validation report:" in output.out
+    assert "run_verify_0001/run_details.json" in output.out and "Validation report:" in output.out
     assert "Model requests: 2" in output.out and output.err == ""
     assert connected_cli[0][1] == {"input_run_id": None, "profile_name": verifier.PROFILE,
         "purpose": "comparison", "retry_of_run_id": None, "config_path": "configs/profiles.json"}
-    assert (project / baseline.record_path).read_bytes() == before
+    assert (project / baseline.run_details_path).read_bytes() == before
 
 
 def test_unique_wrong_page_is_corrected_and_raw_answer_and_e_are_preserved(
     project, baseline, scripted, connected_cli, capsys,
 ):
-    before = (project / baseline.record_path).read_bytes()
+    before = (project / baseline.run_details_path).read_bytes()
     response = verifier.answer(baseline.record)
     response["plan_data"]["actions"][0]["evidence"][0]["page_numbers"] = [2]
     verifier.prepare_replies(scripted, response)
@@ -84,14 +86,14 @@ def test_unique_wrong_page_is_corrected_and_raw_answer_and_e_are_preserved(
     assert record["status"] == "succeeded" and record["plan_data"] == expected
     assert record["plan_issues"] == response["plan_issues"]
     folder = output_record(project).parent
-    validation = json.loads((folder / "validation_report.json").read_text())
+    validation = read_json_file(folder / "validation_report.json")
     assert validation["valid"] is True
     assert validation["repairs"] == [{"rule": "quotation_page_number",
         "location": "$.plan_data.actions[0].evidence[0].page_numbers", "before": "[2]", "after": "[1]"}]
-    candidate = json.loads((folder / "responses/repaired_final.txt").read_text())
+    candidate = read_json_file(folder / "responses/repaired_final.txt")
     assert candidate == {"plan_data": expected, "plan_issues": response["plan_issues"]}
-    assert json.loads((folder / "responses/response_02.txt").read_text()) == response
-    diagnostic = json.loads((folder / agents.QUOTATION_PAGE_REPORT_PATH).read_text())
+    assert read_json_file(folder / "responses/response_02.txt") == response
+    diagnostic = read_json_file(folder / agents.QUOTATION_PAGE_REPORT_PATH)
     assert diagnostic["summary"]["corrected"] == 1
     assert diagnostic["summary"]["possible_page_mismatch"] == 0
     assert diagnostic["repairs"][0]["before"] == [2] and diagnostic["repairs"][0]["after"] == [1]
@@ -99,17 +101,17 @@ def test_unique_wrong_page_is_corrected_and_raw_answer_and_e_are_preserved(
     assert "Quotation/page corrections: 1" in output.out
     assert "Repair [quotation_page_number]" in output.out
     assert len(scripted.requests) == 2 and output.err == ""
-    assert (project / baseline.record_path).read_bytes() == before
+    assert (project / baseline.run_details_path).read_bytes() == before
 
 
 def test_failed_diagnostic_save_is_reported_without_losing_the_model_response(
     project, baseline, scripted, connected_cli, monkeypatch, capsys,
 ):
     save = agents.save_run_file
-    def fail(root, record_path, relative, data):
+    def fail(root, run_details_path, relative, data):
         if relative == agents.QUOTATION_PAGE_REPORT_PATH:
             raise OSError("Fictional diagnostic save failure.")
-        return save(root, record_path, relative, data)
+        return save(root, run_details_path, relative, data)
     monkeypatch.setattr(agents, "save_run_file", fail)
     response = verifier.answer(baseline.record)
     verifier.prepare_replies(scripted, response)
@@ -120,7 +122,7 @@ def test_failed_diagnostic_save_is_reported_without_losing_the_model_response(
     assert "Quotation/page diagnostic: not saved." in output.out
     assert "diagnostic save failure" in output.err
     raw = output_record(project).parent / "responses/response_02.txt"
-    assert json.loads(raw.read_text()) == response and len(scripted.requests) == 2
+    assert read_json_file(raw) == response and len(scripted.requests) == 2
 
 
 def test_explicit_older_input_and_custom_configuration_reach_the_runner(
@@ -134,7 +136,7 @@ def test_explicit_older_input_and_custom_configuration_reach_the_runner(
     verifier.prepare_replies(scripted, verifier.answer(baseline.record))
     assert cli.main(arguments(project, **{"input-run-id": baseline.record["run_id"],
                                          "config-path": "configs/custom.json"})) == 0
-    record = json.loads(output_record(project).read_text())
+    record = read_json_file(output_record(project))
     assert record["input_run_id"] == baseline.record["run_id"] != newer.record["run_id"]
     assert connected_cli[-1][1]["input_run_id"] == baseline.record["run_id"]
     assert connected_cli[-1][1]["config_path"] == "configs/custom.json"
@@ -148,7 +150,7 @@ def test_failed_json_returns_nonzero_and_keeps_the_response_and_validation_repor
     output = capsys.readouterr()
     assert "Status: failed" in output.out and "Validation report:" in output.out
     assert "Extractor input: run_extract_0001" in output.out and "[syntax]" in output.err
-    assert json.loads(output_record(project).read_text())["plan_data"] is None
+    assert read_json_file(output_record(project))["plan_data"] is None
     assert output_record(project).parent.joinpath("responses/response_02.txt").read_text() == "not JSON"
     assert len(scripted.requests) == 2
 
@@ -163,7 +165,7 @@ def test_retry_keeps_the_original_e_when_a_newer_extraction_exists(
     assert extractor.execute(project, scripted).record["status"] == "succeeded"
     verifier.prepare_replies(scripted, verifier.answer(baseline.record))
     assert cli.main(arguments(project, **{"retry-of-run-id": "run_verify_0001"})) == 0
-    record = json.loads(output_record(project, 2).read_text())
+    record = read_json_file(output_record(project, 2))
     assert record["input_run_id"] == baseline.record["run_id"]
     assert record["retry_of_run_id"] == "run_verify_0001"
     assert output_record(project).read_bytes() == failed_bytes
@@ -258,7 +260,7 @@ def test_comparison_result_reports_repairs_errors_and_diagnostics(project, run_r
               "repairs": [{"rule": "code_fence", "location": "$", "before": hidden, "after": hidden}]}
     diagnostic = {"summary": {"possible_page_mismatch": 123, "unmatched_quote": 456,
                               "unconfirmed_page_span": 789, "corrected": 321}, "findings": [{"quote": hidden}]}
-    result = agents.SavedVerifierRun(f"runs/{loop.PLAN_ID}/run_verify_0001/output.json", record,
+    result = agents.SavedVerifierRun(f"runs/{loop.PLAN_ID}/run_verify_0001/run_details.json", record,
         SimpleNamespace(final_validation=SimpleNamespace(report=report), quotation_diagnostics=diagnostic), hidden)
     async def finish(*args, **options):
         return result
@@ -286,7 +288,7 @@ def test_comparison_programming_errors_remain_visible(project, monkeypatch):
 
 
 def test_installed_command_help_and_mocked_execution_work_with_spaces(project, baseline, facts, tmp_path):
-    help_result = subprocess.run([str(COMMAND), "run_verify_mode", "--help"],
+    help_result = subprocess.run([str(COMMAND), "run_verification_workflow", "--help"],
                                  text=True, capture_output=True, timeout=10)
     assert help_result.returncode == 0
     assert "--input-run-id" in help_result.stdout and "--retry-of-run-id" in help_result.stdout
@@ -294,8 +296,8 @@ def test_installed_command_help_and_mocked_execution_work_with_spaces(project, b
     root = project.with_name("verifier project with spaces")
     project.rename(root)
     fixture = tmp_path / "verify_fixture.json"
-    fixture.write_text(json.dumps({"environment": facts, "answer": json.dumps(verifier.answer(baseline.record)),
-                                   "model": verifier.MODEL}))
+    write_json_file(fixture, {"environment": facts, "answer": json.dumps(verifier.answer(baseline.record)),
+                                   "model": verifier.MODEL})
     driver = tmp_path / "verify_console_driver.py"
     driver.write_text('''import json,runpy,sys
 from pathlib import Path
@@ -318,5 +320,5 @@ runpy.run_path(command,run_name="__main__")
                             text=True, capture_output=True, timeout=30)
     assert result.returncode == 0, result.stderr
     assert "Status: succeeded" in result.stdout and "Extractor input: run_extract_0001" in result.stdout
-    record_path = output_record(root).relative_to(root).as_posix()
-    assert storage.load_run_record(root, record_path)["status"] == "succeeded"
+    run_details_path = output_record(root).relative_to(root).as_posix()
+    assert storage.load_run_record(root, run_details_path)["status"] == "succeeded"

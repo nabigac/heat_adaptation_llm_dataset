@@ -4,6 +4,8 @@ All edits and missing files are intentional damage in temporary projects. These
 checks establish agreement between saved artifacts, not source correctness.
 """
 
+from saved_json import read_json_file, write_json_file
+
 from copy import deepcopy
 import json
 
@@ -42,7 +44,7 @@ def pending_run(storage_project, run_record, request):
 
 
 def candidate_file(root, path):
-    report = json.loads((root / path).with_name("validation_report.json").read_text())
+    report = read_json_file((root / path).with_name("validation_report.json"))
     return root / (report["repaired_response_path"] or report["raw_response_path"])
 
 
@@ -66,15 +68,15 @@ def test_different_accepted_answer_and_candidate_are_rejected(pending_run, when,
     if when == "loading":
         storage.save_run_record(root, final)
     candidate = candidate_file(root, path)
-    data = final if target.startswith("accepted") else json.loads(candidate.read_text())
+    data = final if target.startswith("accepted") else read_json_file(candidate)
     if target.endswith("action"):
         data["plan_data"]["actions"][0]["action"] = "A different activity, still valid JSON."
     else:
         data["plan_issues"]["issues"][0]["issue_description"] = "A different concern."
     if target.startswith("candidate"):
-        candidate.write_text(json.dumps(data))
+        write_json_file(candidate, data)
     elif when == "loading":
-        (root / path).write_text(json.dumps(data))
+        write_json_file(root / path, data)
     before = snapshot(root)
     with pytest.raises(storage.RunValidationError, match="differs from the preserved final candidate"):
         if when == "finalization":
@@ -113,9 +115,9 @@ def test_missing_or_changed_code_evidence_blocks_success(pending_run, when, dama
     elif damage == "missing_manifest":
         manifest.unlink()
     else:
-        data = json.loads(manifest.read_text())
+        data = read_json_file(manifest)
         data["sha256"]["src/fixture.py"] = "0" * 64
-        manifest.write_text(json.dumps(data))
+        write_json_file(manifest, data)
     before = snapshot(root)
     with pytest.raises((storage.RunValidationError, OSError)):
         if when == "finalization":
@@ -168,12 +170,12 @@ def test_saved_runner_cannot_publish_success_with_inconsistent_evidence(
 
     def damage_before_success(root, record):
         if record["stage"] == stage and record["status"] == "succeeded":
-            path = f"runs/{record['plan_id']}/{record['run_id']}/output.json"
+            path = f"runs/{record['plan_id']}/{record['run_id']}/run_details.json"
             if damage == "candidate":
                 target = candidate_file(root, path)
-                data = json.loads(target.read_text())
+                data = read_json_file(target)
                 data["plan_data"]["actions"][0]["action"] = "Different preserved activity."
-                target.write_text(json.dumps(data))
+                write_json_file(target, data)
             else:
                 ((root / path).parent / "artifacts/code/src/fixture.py").write_bytes(b"changed archive")
         return save(root, record)
@@ -183,4 +185,4 @@ def test_saved_runner_cannot_publish_success_with_inconsistent_evidence(
     assert saved.record["status"] != "succeeded"
     assert saved.persistence_error and "differs" in saved.persistence_error
     assert len(scripted.requests) == 2
-    assert storage.load_run_record(project, saved.record_path)["status"] == "running"
+    assert storage.load_run_record(project, saved.run_details_path)["status"] == "running"

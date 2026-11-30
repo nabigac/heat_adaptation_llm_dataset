@@ -5,6 +5,8 @@ PDFs and saved outputs to check assessment/reporting without paid requests or
 scientific judgments. Existing comparison files remain historical inputs.
 """
 
+from saved_json import read_json_file, write_json_file
+
 import asyncio
 from copy import deepcopy
 import json
@@ -34,15 +36,15 @@ from test_verifier import baseline, PROFILE as VERIFIER_PROFILE, prepare_replies
 
 def comparison_outputs(root):
     """Build later fixture outputs, preserving the earlier comparison records."""
-    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/output.json")
-    v = storage.load_run_record(root, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    e = storage.load_run_record(root, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
+    v = storage.load_run_record(root, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     e["purpose"] = v["purpose"] = "comparison"
     publish(root, e, "extractor", 2)
     publish(root, v, "verifier", 2, input_run_id="run_extract_0002")
     c = clone_c(root, 2)
     c["purpose"] = "comparison"
-    path = root / f"runs/{PLAN_ID}/run_collaboration_0002/output.json"
-    path.write_text(json.dumps(c))
+    path = root / f"runs/{PLAN_ID}/run_collaboration_0002/run_details.json"
+    write_json_file(path, c)
     storage.load_run_record(root, path.relative_to(root).as_posix())
     return {"extractor_run_id": "run_extract_0002", "verifier_run_id": "run_verify_0002",
             "collaboration_run_id": "run_collaboration_0002"}
@@ -61,7 +63,7 @@ def test_saved_e_and_v_default_to_comparison_and_retain_exact_history(
         input_run_id=e.record["run_id"], _transport=scripted.transport))
     assert v.record["status"] == "succeeded", v.record["error"]
     assert v.record["input_run_id"] == e.record["run_id"] != baseline.record["run_id"]
-    assert storage.load_run_record(project, v.record_path)["purpose"] == "comparison"
+    assert storage.load_run_record(project, v.run_details_path)["purpose"] == "comparison"
     assert all((project / name).read_bytes() == raw for name, raw in before.items())
 
 
@@ -70,7 +72,7 @@ def test_saved_c_defaults_to_comparison_and_accepts_explicit_comparison(ready, e
     documents.update_document_metadata(ready.root, PLAN_ID, study_set="comparison")
     saved = run_c(ready, **({"purpose": "comparison"} if explicit_purpose else {}))
     assert saved.record["status"] == "succeeded", saved.record["error"]
-    assert storage.load_run_record(ready.root, saved.record_path)["purpose"] == "comparison"
+    assert storage.load_run_record(ready.root, saved.run_details_path)["purpose"] == "comparison"
 
 
 def test_comparison_cli_feedback_is_available_on_a_comparison_sample_plan(
@@ -78,12 +80,12 @@ def test_comparison_cli_feedback_is_available_on_a_comparison_sample_plan(
 ):
     documents.update_document_metadata(project, PLAN_ID, study_set="comparison")
     scripted.replies = [message(agents.FINAL_READY_SIGNAL), message(answer(run_record))]
-    assert cli.main(["run_extract_mode", PLAN_ID, "--project-root", str(project),
+    assert cli.main(["run_extraction_workflow", PLAN_ID, "--project-root", str(project),
                      "--source-path", SOURCE, "--profile", "fictional_extractor"]) == 0
     output = capsys.readouterr()
     assert "Status: succeeded" in output.out and "Model requests: 2" in output.out
     assert "withheld" not in output.out + output.err
-    assert storage.load_run_record(project, f"runs/{PLAN_ID}/run_extract_0001/output.json")["purpose"] == "comparison"
+    assert storage.load_run_record(project, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")["purpose"] == "comparison"
 
 
 def test_comparison_retry_preserves_its_failed_attempt(project, run_record):
@@ -104,7 +106,7 @@ def test_unchanged_sample_membership_preserves_existing_assessments(study):
     before = snapshot(study)
     entry, changed = documents.update_document_metadata(study, PLAN_ID, study_set="comparison")
     assert not changed and entry["study_set"] == "comparison"
-    for run in (study / f"runs/{PLAN_ID}").glob("*/output.json"):
+    for run in (study / f"runs/{PLAN_ID}").glob("*/run_details.json"):
         assert storage.load_run_record(study, run.relative_to(study).as_posix())["purpose"] == "comparison"
     assert assessment_validation.validate_assessment(study, PLAN_ID, path.rsplit("/", 1)[-1]).valid
     after = snapshot(study)
@@ -155,7 +157,7 @@ def test_cli_assessment_omits_purpose_and_metrics_preserve_selected_inputs(study
     path = f"data/comparison/assessments/{PLAN_ID}/assessment_0001"
     finish(study, path)
     folder = metrics.calculate_metrics(study, PLAN_ID, "assessment_0001", require_complete=True)
-    result = json.loads((study / folder / "results.json").read_text())
+    result = read_json_file(study / folder / "results.json")
     assert result["purpose"] == "comparison"
     assert result["assessment"]["metadata"]["schema_version"] == 2
     assert "purpose" not in result["assessment"]["metadata"]
@@ -192,14 +194,14 @@ def test_ten_plan_comparison_report_preserves_comparison_history(study, monkeypa
         finish(study, folder)
         result_paths.append(metrics.calculate_metrics(study, plan_id, "assessment_0001", require_complete=True))
     exported = metric_summaries.summarize_metrics(study, result_paths)
-    report = json.loads((study / exported / "summary.json").read_text())
+    report = read_json_file(study / exported / "summary.json")
     assert report["purpose"] == "comparison" and len(report["selections"]) == 10
     assert len(report["aggregates"]) == 44
     assert all(item["scope"] != "failure_reporting" and item["metric"] != "failed_executions"
                for item in report["aggregates"])
     for configuration in ("E", "E+V", "C"):
-        measure = next(row for row in report["aggregates"] if row["scope"] == "configuration"
-                       and row["configuration"] == configuration and row["metric"] == "action_score_percentage")
+        measure = next(row for row in report["aggregates"] if row["scope"] == "workflow"
+                       and row["workflow"] == configuration and row["metric"] == "action_score_percentage")
         assert measure["value"] == 50 and measure["contributing_plan_count"] == 10
         assert not measure["excluded_plans"]
     assert all((study / name).read_bytes() == raw for name, raw in before.items())

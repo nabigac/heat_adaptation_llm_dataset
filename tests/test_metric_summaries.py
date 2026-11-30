@@ -5,6 +5,8 @@ exercise strict source/run/archive checks, including two distinct fictional PDFs
 No test establishes scientific quality or sends paid model requests.
 """
 
+from saved_json import verifier_snapshot, read_json_file, write_json_file
+
 from copy import deepcopy
 import csv
 import hashlib
@@ -36,21 +38,21 @@ def results(calculation_report):
     second = deepcopy(result)
     second["plan_id"] = "plan_B"
     for source, scores, count in ((result, (70, 80, 85), 10), (second, (50, 70, None), 100)):
-        for role, score in zip(metrics.CONFIGURATIONS, scores):
-            source["configurations"][role]["reference_action_count"] = count
-            source["configurations"][role]["metrics"]["action_score_percentage"] = (
+        for role, score in zip(metrics.WORKFLOWS, scores):
+            source["workflows"][role]["reference_action_count"] = count
+            source["workflows"][role]["metrics"]["action_score_percentage"] = (
                 metrics._percentage(score * count / 100, count) if score is not None
                 else metrics._pending("percent", "Fictional pending judgment.", denominator=count))
         source["paired_changes"] = {
-            "E+V_minus_E": metrics._contrast(source["configurations"], "E", "E+V"),
-            "C_minus_E+V": metrics._contrast(source["configurations"], "E+V", "C"),
+            "E+V_minus_E": metrics._contrast(source["workflows"], "E", "E+V"),
+            "C_minus_E+V": metrics._contrast(source["workflows"], "E+V", "C"),
         }
     return [result, second]
 
 
-def aggregate(results, scope="configuration", configuration="E", metric="action_score_percentage"):
+def aggregate(results, scope="workflow", workflow="E", metric="action_score_percentage"):
     return next(row for row in summaries.aggregate_results(results)
-                if (row["scope"], row["configuration"], row["metric"]) == (scope, configuration, metric))
+                if (row["scope"], row["workflow"], row["metric"]) == (scope, workflow, metric))
 
 
 def test_percentages_give_each_plan_equal_weight_and_retain_missing_contributors(results):
@@ -58,7 +60,7 @@ def test_percentages_give_each_plan_equal_weight_and_retain_missing_contributors
     assert current["value"] == 60 and current["aggregation"] == "mean"
     assert current["contributing_plan_count"] == 2 and current["contributing_plans"] == ["plan_A", "plan_B"]
     assert current["numerator"] is None and current["denominator"] is None
-    current = aggregate(results, configuration="C")
+    current = aggregate(results, workflow="C")
     assert current["value"] == 85 and current["contributing_plans"] == ["plan_A"]
     assert current["excluded_plans"] == [{"plan_id": "plan_B", "status": "pending", "reason": "Fictional pending judgment."}]
 
@@ -70,23 +72,23 @@ def test_paired_changes_use_same_eligible_plans_on_both_sides(results):
     assert second["value"] == 5 and second["contributing_plans"] == ["plan_A"]
     assert second["unit"] == "percentage_points" and second["aggregation"] == "mean"
     # Available C evidence is independent of pending C reference scoring.
-    assert aggregate(results, configuration="C", metric="adequate_evidence_percentage")["contributing_plan_count"] == 2
+    assert aggregate(results, workflow="C", metric="adequate_evidence_percentage")["contributing_plan_count"] == 2
 
 
 def test_counts_and_resources_are_totals_and_paired_resource_changes_are_means(results):
     unsupported = aggregate(results, metric="unsupported_action_count")
     assert unsupported["value"] == 4 and unsupported["denominator"] == 24 and unsupported["aggregation"] == "sum"
-    assert aggregate(results, metric="total_output_activities")["value"] == 24
+    assert aggregate(results, metric="assessed_action_count")["value"] == 24
     assert aggregate(results, metric="open_issue_count")["value"] == 6
-    assert aggregate(results, configuration="E+V", metric="runtime_seconds")["value"] == 28
-    assert aggregate(results, configuration="C", metric="total_tokens")["value"] == 396
+    assert aggregate(results, workflow="E+V", metric="runtime_seconds")["value"] == 28
+    assert aggregate(results, workflow="C", metric="total_tokens")["value"] == 396
     assert aggregate(results, "paired_change", "E+V_minus_E", "runtime_seconds")["value"] == 4
 
 
 @pytest.mark.parametrize("state", ["pending", "unavailable", "not_applicable"])
 def test_no_available_plan_preserves_its_missing_state(results, state):
     for source in results:
-        source["configurations"]["E"]["metrics"]["action_score_percentage"] = metrics._measure(
+        source["workflows"]["E"]["metrics"]["action_score_percentage"] = metrics._measure(
             None, "percent", status=state, reason="Fictional unavailable observation.")
     current = aggregate(results)
     assert current["value"] is None and current["status"] == state
@@ -94,7 +96,7 @@ def test_no_available_plan_preserves_its_missing_state(results, state):
 
 
 def test_explicit_zero_is_included_and_input_order_is_deterministic(results):
-    results[0]["configurations"]["E"]["metrics"]["action_score_percentage"] = metrics._percentage(0, 10)
+    results[0]["workflows"]["E"]["metrics"]["action_score_percentage"] = metrics._percentage(0, 10)
     assert aggregate(results)["value"] == 25
     assert summaries.aggregate_results(results) == summaries.aggregate_results(list(reversed(results)))
 
@@ -121,7 +123,7 @@ def test_no_claims_contributes_known_zero_counts_without_a_zero_ratio(results):
 
 def test_overflow_remains_unavailable_without_becoming_infinity(results):
     for source in results:
-        source["configurations"]["E"]["metrics"]["runtime_seconds"] = metrics._measure(1e308, "seconds")
+        source["workflows"]["E"]["metrics"]["runtime_seconds"] = metrics._measure(1e308, "seconds")
         source["paired_changes"]["E+V_minus_E"]["metrics"]["runtime_seconds"] = metrics._measure(1e308, "seconds")
     assert aggregate(results, metric="runtime_seconds")["status"] == "unavailable"
     assert aggregate(results, "paired_change", "E+V_minus_E", "runtime_seconds")["value"] == 1e308
@@ -133,7 +135,7 @@ def test_incompatible_selections_are_rejected(results, damage):
     elif damage == "duplicate": results[1]["plan_id"] = results[0]["plan_id"]
     elif damage == "purpose": results[1]["purpose"] = "outside_study"
     elif damage == "method": results[1]["method_version"] = 2
-    else: results[1]["configurations"]["E"]["metrics"]["action_score_percentage"]["unit"] = "tokens"
+    else: results[1]["workflows"]["E"]["metrics"]["action_score_percentage"]["unit"] = "tokens"
     with pytest.raises(ValueError):
         summaries.aggregate_results(results)
 
@@ -147,9 +149,9 @@ def package(study):
 
 def rewrite_result(root, folder, transform):
     path = root / folder / "results.json"
-    result = json.loads(path.read_text())
+    result = read_json_file(path)
     transform(result)
-    path.write_text(json.dumps(result), encoding="utf-8")
+    write_json_file(path, result)
 
 
 def clone_plan(root, new_id="plan_0100"):
@@ -179,16 +181,15 @@ def clone_plan(root, new_id="plan_0100"):
                 path.write_text(revised)
     reference = root / f"data/comparison/expert_references/{new_id}/expert_reference.json"
     freeze = reference.with_name("reference_freeze.json")
-    data = json.loads(freeze.read_text())
+    data = read_json_file(freeze)
     data["reference_sha256"] = hashlib.sha256(reference.read_bytes()).hexdigest()
-    freeze.write_text(json.dumps(data))
+    write_json_file(freeze, data)
     for path in (root / f"runs/{new_id}").glob("run_verify_*/artifacts/verifier_input.json"):
-        saved = json.loads(path.read_text())
-        baseline = root / f"runs/{new_id}/{saved['input_run_id']}/output.json"
-        saved["input_run"] = json.loads(baseline.read_text())
-        saved["input_run_fingerprint"] = hashlib.sha256(baseline.read_bytes()).hexdigest()
-        path.write_text(json.dumps(saved))
-    for path in (root / f"runs/{new_id}").glob("*/output.json"):
+        saved = read_json_file(path)
+        baseline = root / f"runs/{new_id}/{saved['input_run_id']}/run_details.json"
+        saved.update(verifier_snapshot(baseline))
+        write_json_file(path, saved)
+    for path in (root / f"runs/{new_id}").glob("*/run_details.json"):
         storage.load_run_record(root, path.relative_to(root).as_posix())
     return new_id
 
@@ -216,10 +217,10 @@ def test_end_to_end_two_plan_report_preserves_inputs_and_per_plan_rows(package, 
     before = snapshot(root)
     exported = summaries.summarize_metrics(root, [second, folder])
     assert exported == "data/comparison/reports/summary_0001"
-    result = json.loads((root / exported / "summary.json").read_text())
+    result = read_json_file(root / exported / "summary.json")
     assert validation.validate_metrics_summary(result) == []
     assert [selection["plan_id"] for selection in result["selections"]] == [PLAN_ID, new_id]
-    action = next(row for row in result["aggregates"] if row["scope"] == "configuration" and row["configuration"] == "E" and row["metric"] == "action_score_percentage")
+    action = next(row for row in result["aggregates"] if row["scope"] == "workflow" and row["workflow"] == "E" and row["metric"] == "action_score_percentage")
     assert action["value"] == 37.5 and action["contributing_plan_count"] == 2
     for selection in result["selections"]:
         raw = (root / exported / "inputs" / selection["plan_id"] / "results.json").read_bytes()
@@ -235,7 +236,7 @@ def test_end_to_end_two_plan_report_preserves_inputs_and_per_plan_rows(package, 
     assert {row["plan_id"] for row in rows if row["level"] == "per_plan"} == {PLAN_ID, new_id}
     assert all(row["contributing_plans"] for row in rows if row["level"] == "aggregate")
     assert all(item["scope"] != "failure_reporting" for item in result["aggregates"])
-    for field, value in (("scope", "failure_reporting"), ("configuration", "V"),
+    for field, value in (("scope", "failure_reporting"), ("workflow", "V"),
                          ("metric", "failed_executions"), ("unit", "executions")):
         changed = deepcopy(result)
         changed["aggregates"][0][field] = value
@@ -249,7 +250,7 @@ def test_end_to_end_two_plan_report_preserves_inputs_and_per_plan_rows(package, 
 def test_altered_result_claims_are_rejected(package, damage):
     root, _, folder = package
     def change(result):
-        if damage == "metrics": result["configurations"]["E"]["metrics"]["action_score_percentage"]["value"] = 99
+        if damage == "metrics": result["workflows"]["E"]["metrics"]["action_score_percentage"]["value"] = 99
         elif damage == "review": result["review"]["complete"] = False
         elif damage == "metadata": result["assessment"]["metadata"]["notes"] = "Different assessment context."
         elif damage == "identity": result["plan_id"] = "plan_9999"
@@ -292,19 +293,19 @@ def test_rehashed_csv_must_match_the_saved_calculation(package):
 @pytest.mark.parametrize("damage", ["record", "E_candidate", "E+V_candidate", "E_code", "E+V_code"])
 def test_changed_underlying_model_evidence_is_rejected(package, damage):
     root, _, folder = package
-    result = json.loads((root / folder / "results.json").read_text())
-    configuration = "E" if damage == "record" else damage.rsplit("_", 1)[0]
-    output = root / result["assessment"]["metadata"]["runs"][configuration]["record_path"]
+    result = read_json_file(root / folder / "results.json")
+    workflow = "E" if damage == "record" else damage.rsplit("_", 1)[0]
+    output = root / result["assessment"]["metadata"]["runs"][workflow]["run_details_path"]
     if damage == "record":
         output.write_bytes(output.read_bytes() + b"\n")
     elif damage.endswith("_candidate"):
-        report = json.loads(output.with_name("validation_report.json").read_text())
+        report = read_json_file(output.with_name("validation_report.json"))
         file = root / (report["repaired_response_path"] or report["raw_response_path"])
-        candidate = json.loads(file.read_text())
+        candidate = read_json_file(file)
         candidate["plan_data"]["actions"][0]["action"] = "Changed preserved answer."
-        file.write_text(json.dumps(candidate))
+        write_json_file(file, candidate)
     else:
-        manifest = json.loads((output.parent / "artifacts/code_fingerprints.json").read_text())
+        manifest = read_json_file(output.parent / "artifacts/code_fingerprints.json")
         (output.parent / "artifacts/code" / next(iter(manifest["sha256"]))).write_bytes(b"changed archive")
     with pytest.raises(ValueError, match="Archived assessment validation failed"):
         summaries.load_metric_snapshot(root, folder)

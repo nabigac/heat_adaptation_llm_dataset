@@ -4,6 +4,8 @@ These fictional references pass software checks only. Freezing records human
 confirmation, and does not demonstrate factual accuracy or independence.
 """
 
+from saved_json import read_json_file, write_json_file
+
 from datetime import datetime
 import hashlib
 import json
@@ -32,7 +34,7 @@ def freeze_path(root):
 
 def test_freeze_preserves_exact_reference_and_source_without_reading_model_outputs(project, monkeypatch):
     monkeypatch.delenv("HF_TOKEN", raising=False)
-    output = project / f"runs/{PLAN_ID}/run_extract_0001/output.json"
+    output = project / f"runs/{PLAN_ID}/run_extract_0001/run_details.json"
     output.parent.mkdir(parents=True)
     output.write_text("This model output must not be read.")
     before = _snapshot(project)
@@ -140,9 +142,9 @@ def test_any_direct_change_to_frozen_reference_is_detected(project, change):
 ])
 def test_freeze_must_still_match_registered_original_context(project, field, value):
     freeze(project)
-    metadata = json.loads(freeze_path(project).read_text())
+    metadata = read_json_file(freeze_path(project))
     metadata[field] = value
-    freeze_path(project).write_text(json.dumps(metadata))
+    write_json_file(freeze_path(project), metadata)
     with pytest.raises(ValueError, match=f"{field} no longer matches"):
         expert_files.validate_expert_reference(project, PLAN_ID)
 
@@ -156,11 +158,11 @@ def test_damaged_freeze_never_silently_unlocks_a_reference(project, damage):
     elif damage == "duplicate":
         path.write_text(path.read_text().replace('"schema_version": 1', '"schema_version": 1, "schema_version": 1'))
     elif damage in {"schema", "wrong_plan", "wrong_path"}:
-        metadata = json.loads(path.read_text())
+        metadata = read_json_file(path)
         field, value = {"schema": ("confirmed_complete", False), "wrong_plan": ("plan_id", "plan_0002"),
                         "wrong_path": ("reference_path", "other.json")}[damage]
         metadata[field] = value
-        path.write_text(json.dumps(metadata))
+        write_json_file(path, metadata)
     else:
         contents = path.read_bytes()
         path.unlink()

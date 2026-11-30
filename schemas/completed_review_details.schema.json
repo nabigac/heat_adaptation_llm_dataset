@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:heat-adaptation:review-record",
+  "$id": "urn:heat-adaptation:completed-review-details",
   "title": "Completed plan review record",
   "description": "Separate review history and provenance. Publication completes finalization; the data product contains no issues.",
   "type": "object",
@@ -9,16 +9,17 @@
     "schema_version",
     "plan_id",
     "review_id",
-    "configuration",
+    "workflow",
     "review_scope",
     "finalized_at",
-    "draft_path",
-    "draft_sha256",
+    "dataset_for_review_path",
+    "dataset_for_review_sha256",
     "source",
-    "reviewed_plan_sha256",
+    "expert_reviewed_dataset_sha256",
     "expert_addressed_issue_ids",
     "model_resolved_issue_ids",
-    "issues"
+    "issues",
+    "review_setup_sha256"
   ],
   "properties": {
     "schema_version": {
@@ -33,7 +34,7 @@
       "type": "string",
       "pattern": "^review_[0-9]+$"
     },
-    "configuration": {
+    "workflow": {
       "enum": [
         "E",
         "E+V",
@@ -48,18 +49,18 @@
       "format": "date-time",
       "pattern": "(?:[Zz]|\\+00:00)$"
     },
-    "draft_path": {
+    "dataset_for_review_path": {
       "type": "string",
       "pattern": "\\S"
     },
-    "draft_sha256": {
+    "dataset_for_review_sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     },
     "source": {
-      "$ref": "urn:heat-adaptation:review-draft#/properties/source"
+      "$ref": "urn:heat-adaptation:review-setup#/properties/source"
     },
-    "reviewed_plan_sha256": {
+    "expert_reviewed_dataset_sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$"
     },
@@ -82,8 +83,12 @@
     "issues": {
       "type": "array",
       "items": {
-        "$ref": "urn:heat-adaptation:review-draft#/$defs/issue"
+        "$ref": "urn:heat-adaptation:dataset-for-review#/$defs/issue"
       }
+    },
+    "review_setup_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
     }
   }
 }

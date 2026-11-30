@@ -5,6 +5,8 @@ its own copy, including real saved-run validation evidence. No paid requests or
 scientific assessment judgments are involved.
 """
 
+from saved_json import read_json_file, write_json_file
+
 from copy import deepcopy
 import csv
 import hashlib
@@ -68,13 +70,13 @@ def study(ready, run_record, template_directory, tmp_path):
         publish(ready.root, verifier, "verifier", 1, input_run_id="run_extract_0001")
         expert_files.create_expert_reference(ready.root, PLAN_ID)
         path = ready.root / f"data/comparison/expert_references/{PLAN_ID}/expert_reference.json"
-        reference = json.loads(path.read_text())
+        reference = read_json_file(path)
         reference["plan_data"] = deepcopy(extractor["plan_data"])
         another = deepcopy(reference["plan_data"]["actions"][0])
         another.update(action_id="action_0002", action="Fictional drinking fountain activity.")
         reference["plan_data"]["actions"].append(another)
         reference["plan_issues"]["issues"] = []
-        path.write_text(json.dumps(reference, ensure_ascii=False))
+        write_json_file(path, reference, ensure_ascii=False)
         expert_files.freeze_expert_reference(ready.root, PLAN_ID)
         shutil.copytree(ready.root, template_directory)
     root = tmp_path / "assessment study"
@@ -91,7 +93,7 @@ def create(root, **options):
 
 
 def metadata(root, path):
-    return json.loads((root / path / "metadata.json").read_text())
+    return read_json_file(root / path / "metadata.json")
 
 
 def rows(root, path, name):
@@ -106,7 +108,7 @@ def clone_c(root, number):
     shutil.copytree(parent / original, destination)
     for path in destination.rglob("*.json"):
         path.write_text(path.read_text().replace(original, replacement))
-    relative = f"runs/{PLAN_ID}/{replacement}/output.json"
+    relative = f"runs/{PLAN_ID}/{replacement}/run_details.json"
     return storage.load_run_record(root, relative)
 
 
@@ -123,18 +125,18 @@ def test_creation_prefills_context_and_preserves_every_input_without_paid_calls(
     assert any("review drafts from fresh dataset_building runs" in instruction for instruction in data["instructions"])
     assert data["source"]["preparation_path"] == SOURCE
     for run in data["runs"].values():
-        assert run["record_sha256"] == hashlib.sha256((study / run["record_path"]).read_bytes()).hexdigest()
+        assert run["run_details_sha256"] == hashlib.sha256((study / run["run_details_path"]).read_bytes()).hexdigest()
         assert run["selected_via"] == "latest_successful"
     assert data["reference"]["sha256"] == hashlib.sha256((study / data["reference"]["path"]).read_bytes()).hexdigest()
     scores = rows(study, path, "action_scores.csv")
-    assert len(scores) == 6 and {row["configuration"] for row in scores} == {"E", "E+V", "C"}
-    assert all(row["matched_output_action_ids"] == row["score"] == row["reason"] == "" for row in scores)
+    assert len(scores) == 6 and {row["workflow"] for row in scores} == {"E", "E+V", "C"}
+    assert all(row["matched_extracted_action_ids"] == row["score"] == row["reason"] == "" for row in scores)
     assert scores[0]["reference_action"] == 'Plant "20" trees,\nretaining details — fictional.'
     assert json.loads(scores[0]["reference_evidence"])[0]["page_numbers"] == [1]
-    outputs = rows(study, path, "output_review.csv")
+    outputs = rows(study, path, "extracted_action_review.csv")
     assert len(outputs) == 3
-    assert all(row["activity_supported"] == row["evidence_adequate"] == row["reason"] == "" for row in outputs)
-    assert all(json.loads(row["output_action_ids"]) == ["action_0001"] for row in outputs)
+    assert all(row["action_supported"] == row["evidence_adequate"] == row["reason"] == "" for row in outputs)
+    assert all(json.loads(row["extracted_action_ids"]) == ["action_0001"] for row in outputs)
     claims = rows(study, path, "verifier_resolutions.csv")
     assert len(claims) == 1 and claims[0]["issue_id"] == "issue_0001"
     assert claims[0]["confirmed"] == claims[0]["reason"] == ""
@@ -142,14 +144,14 @@ def test_creation_prefills_context_and_preserves_every_input_without_paid_calls(
     after = snapshot(study)
     assert all(after[name] == raw for name, raw in before.items())
     assert set(after) - set(before) == {f"{path}/{name}" for name in (
-        "metadata.json", "action_scores.csv", "output_review.csv", "verifier_resolutions.csv")}
+        "metadata.json", "action_scores.csv", "extracted_action_review.csv", "verifier_resolutions.csv")}
 
 
 def test_newer_runs_do_not_replace_an_existing_assessment_and_new_creation_gets_a_new_id(study):
     first = create(study)
     before = snapshot(study / first)
-    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/output.json")
-    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
+    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     publish(study, e, "extractor", 2)
     publish(study, v, "verifier", 2, input_run_id="run_extract_0002")
     clone_c(study, 2)
@@ -161,8 +163,8 @@ def test_newer_runs_do_not_replace_an_existing_assessment_and_new_creation_gets_
 
 
 def test_explicit_ids_retain_older_outputs_and_v_alone_supplies_its_linked_e(study):
-    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/output.json")
-    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
+    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     publish(study, e, "extractor", 2)
     publish(study, v, "verifier", 2, input_run_id="run_extract_0002")
     clone_c(study, 2)
@@ -175,7 +177,7 @@ def test_explicit_ids_retain_older_outputs_and_v_alone_supplies_its_linked_e(stu
 
 
 def test_latest_e_without_a_linked_v_is_an_error_not_a_silent_older_pair(study):
-    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/output.json")
+    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
     publish(study, e, "extractor", 2)
     with pytest.raises(ValueError, match="linked to E run_extract_0002"):
         create(study)
@@ -183,21 +185,21 @@ def test_latest_e_without_a_linked_v_is_an_error_not_a_silent_older_pair(study):
 
 
 def test_explicit_mismatched_pair_is_rejected(study):
-    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/output.json")
+    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
     publish(study, e, "extractor", 2)
     with pytest.raises(ValueError, match="not linked"):
         create(study, extractor_run_id="run_extract_0002", verifier_run_id="run_verify_0001")
 
 
 def test_number_order_and_damaged_defaults_ignore_modification_times(study):
-    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/output.json")
-    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
+    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     publish(study, e, "extractor", 9999)
     publish(study, e, "extractor", 10000)
     publish(study, v, "verifier", 10000, input_run_id="run_extract_10000")
     damaged = study / f"runs/{PLAN_ID}/run_extract_10001"
     damaged.mkdir()
-    (damaged / "output.json").write_text('{"unfinished":')
+    (damaged / "run_details.json").write_text('{"unfinished":')
     selected = assessments.select_assessment_runs(study, PLAN_ID)
     assert selected["E"]["record"]["run_id"] == "run_extract_10000"
     with pytest.raises((ValueError, OSError)):
@@ -205,7 +207,7 @@ def test_number_order_and_damaged_defaults_ignore_modification_times(study):
 
 
 def test_failed_and_running_newer_runs_do_not_replace_successful_defaults(study):
-    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/output.json")
+    e = storage.load_run_record(study, f"runs/{PLAN_ID}/run_extract_0001/run_details.json")
     failed = running(e, "run_extract_0002")
     storage.create_run_record(study, failed)
     failed.update(status="failed", ended_at=e["ended_at"], elapsed_seconds=0.5, error="Controlled failed attempt")
@@ -213,8 +215,8 @@ def test_failed_and_running_newer_runs_do_not_replace_successful_defaults(study)
     storage.create_run_record(study, running(e, "run_extract_0003"))
     c = clone_c(study, 2)
     c.update(status="failed", plan_data=None, plan_issues=None, error="Controlled C failure")
-    path = study / f"runs/{PLAN_ID}/run_collaboration_0002/output.json"
-    path.write_text(json.dumps(c))
+    path = study / f"runs/{PLAN_ID}/run_collaboration_0002/run_details.json"
+    write_json_file(path, c)
     assert storage.load_run_record(study, path.relative_to(study).as_posix())["status"] == "failed"
     selected = assessments.select_assessment_runs(study, PLAN_ID)
     assert selected["E"]["record"]["run_id"] == "run_extract_0001"
@@ -231,17 +233,17 @@ def test_latest_c_must_use_the_selected_preparation_even_when_pdf_and_text_match
     c = clone_c(study, 2)
     c.update(source_path=alternate_path, source_fingerprint=storage.preparation_text_fingerprint(alternate, pages))
     folder = study / f"runs/{PLAN_ID}/run_collaboration_0002"
-    (folder / "output.json").write_text(json.dumps(c))
+    write_json_file(folder / "run_details.json", c)
     input_path = folder / "artifacts/collaboration_input.json"
-    saved = json.loads(input_path.read_text())
+    saved = read_json_file(input_path)
     saved["packet"].update(source_path=alternate_path, source_fingerprint=c["source_fingerprint"])
     saved["preparation"] = alternate
-    input_path.write_text(json.dumps(saved))
+    write_json_file(input_path, saved)
     diagnostic_path = folder / "artifacts/quotation_page_report.json"
-    diagnostic = json.loads(diagnostic_path.read_text())
+    diagnostic = read_json_file(diagnostic_path)
     diagnostic.update(source_path=alternate_path, source_fingerprint=c["source_fingerprint"])
-    diagnostic_path.write_text(json.dumps(diagnostic))
-    assert storage.load_run_record(study, f"runs/{PLAN_ID}/run_collaboration_0002/output.json")["source_path"] == alternate_path
+    write_json_file(diagnostic_path, diagnostic)
+    assert storage.load_run_record(study, f"runs/{PLAN_ID}/run_collaboration_0002/run_details.json")["source_path"] == alternate_path
     selected = assessments.select_assessment_runs(study, PLAN_ID)
     assert selected["C"]["record"]["run_id"] == "run_collaboration_0001"
     with pytest.raises(ValueError, match="another preparation"):
@@ -249,7 +251,7 @@ def test_latest_c_must_use_the_selected_preparation_even_when_pdf_and_text_match
 
 
 def test_only_initially_open_e_issues_resolved_by_v_become_claim_rows(study):
-    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/output.json")
+    v = storage.load_run_record(study, f"runs/{PLAN_ID}/run_verify_0001/run_details.json")
     v["plan_issues"]["issues"][0].update(issue_status="open", resolved_by=None, resolution=None)
     publish(study, v, "verifier", 2, input_run_id="run_extract_0001")
     path = create(study)
@@ -261,7 +263,7 @@ def test_only_initially_open_e_issues_resolved_by_v_become_claim_rows(study):
 def test_study_plan_supports_comparison_assessment_without_relabeling_runs(study):
     registry = storage.load_registry(study)
     registry["plans"][0]["study_set"] = "comparison"
-    (study / "data/registry/plans.json").write_text(json.dumps(registry))
+    write_json_file(study / "data/registry/plans.json", registry)
     path = create(study)
     data = metadata(study, path)
     assert data["schema_version"] == 2 and "purpose" not in data
@@ -275,7 +277,7 @@ def test_modified_metadata_or_missing_required_fields_fail_structure_checks(stud
         changed = deepcopy(data)
         changed[field] = value
         assert validation.validate_assessment_metadata(changed)
-    data["runs"]["E"]["record_sha256"] = "not-a-fingerprint"
+    data["runs"]["E"]["run_details_sha256"] = "not-a-fingerprint"
     assert validation.validate_assessment_metadata(data)
 
 
@@ -334,7 +336,7 @@ def test_assessment_paths_cannot_redirect_even_inside_the_project(study):
 def test_input_changes_before_publication_are_detected(study, monkeypatch):
     original = assessments._review_files
     def changed(reference, snapshots):
-        path = study / snapshots["C"]["record_path"]
+        path = study / snapshots["C"]["run_details_path"]
         path.write_bytes(path.read_bytes() + b"\n")
         return original(reference, snapshots)
     monkeypatch.setattr(assessments, "_review_files", changed)
@@ -358,7 +360,7 @@ def test_supporting_run_evidence_is_rechecked_before_publication(study, monkeypa
 def test_failed_bundle_publication_retains_partial_evidence_without_completion_metadata(study, monkeypatch):
     original = storage._publish_new_bytes
     def failed(path, raw):
-        if path.name == "output_review.csv":
+        if path.name == "extracted_action_review.csv":
             raise OSError("Controlled assessment publication failure")
         return original(path, raw)
     monkeypatch.setattr(storage, "_publish_new_bytes", failed)

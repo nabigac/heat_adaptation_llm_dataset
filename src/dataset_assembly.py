@@ -20,14 +20,14 @@ import validation
 ROOT = "data/dataset_building/heat_action_datasets"
 REVIEW_FILES = plan_reviews.REVIEW_FILES
 # Git observations can change when adding documents without changing execution.
-# Hardware/loaded-state observations are per-run facts, not configuration choices.
-# They remain preserved in source_run.json rather than defining compatibility.
+# Hardware/loaded-state observations are per-run facts, not workflow choices.
+# They remain preserved in inputs/run_details.json rather than defining compatibility.
 RUN_OBSERVATIONS = {"code_commit", "code_dirty", "hardware", "model_loaded_at_start"}
 
 
-def _workflow_sha(workflow: dict) -> str:
+def _workflow_sha(workflow_definition: dict) -> str:
     """Identify the common definition independently of JSON key ordering."""
-    return sha256_bytes(canonical_json_bytes(workflow))
+    return sha256_bytes(canonical_json_bytes(workflow_definition))
 
 
 def _dataset_file(root: Path, relative_path: str) -> Path:
@@ -37,19 +37,19 @@ def _dataset_file(root: Path, relative_path: str) -> Path:
 
 def _review_folder(value):
     if not isinstance(value, str):
-        raise ValueError("Select a project-relative completed review folder or reviewed_plan.json.")
+        raise ValueError("Select a project-relative completed review folder or expert_reviewed_dataset.json.")
     value = value.rstrip("/")
-    match = re.fullmatch(r"data/dataset_building/reviewed_plans/([^/]+)/(review_0*[1-9][0-9]*)(?:/reviewed_plan\.json)?", value)
+    match = re.fullmatch(r"data/dataset_building/expert_reviewed_datasets/([^/]+)/(review_0*[1-9][0-9]*)(?:/expert_reviewed_dataset\.json)?", value)
     if match is None:
-        raise ValueError("Select data/dataset_building/reviewed_plans/<plan_id>/review_NNNN, or its reviewed_plan.json.")
+        raise ValueError("Select data/dataset_building/expert_reviewed_datasets/<plan_id>/review_NNNN, or its expert_reviewed_dataset.json.")
     plan_id, review_id = match.groups()
     return plan_reviews.review_directory(plan_id, review_id, completed=True), plan_id, review_id
 
 
 def _dataset_folder(value):
     if not isinstance(value, str):
-        raise ValueError("Select a dataset_NNNN folder or dataset_contents.json.")
-    match = re.fullmatch(ROOT + r"/(dataset_0*[1-9][0-9]*)(?:/(?:dataset_contents|heat_action_dataset)\.json)?", value.rstrip("/"))
+        raise ValueError("Select a dataset_NNNN folder or dataset_build_details.json.")
+    match = re.fullmatch(ROOT + r"/(dataset_0*[1-9][0-9]*)(?:/(?:dataset_build_details|heat_action_dataset)\.json)?", value.rstrip("/"))
     if match is None:
         raise ValueError("Select data/dataset_building/heat_action_datasets/dataset_NNNN.")
     return ROOT + "/" + match[1], match[1]
@@ -70,8 +70,8 @@ def _require_valid(problems):
 
 def _stage_definition(root: Path, record: dict) -> dict:
     """Separate the saved execution definition from per-run observations."""
-    record_path = f"runs/{record['plan_id']}/{record['run_id']}/output.json"
-    folder = PurePosixPath(record_path).parent.as_posix()
+    run_details_path = f"runs/{record['plan_id']}/{record['run_id']}/run_details.json"
+    folder = PurePosixPath(run_details_path).parent.as_posix()
     fingerprints = validation._decode_json(_dataset_file(root, folder + "/artifacts/code_fingerprints.json").read_text(encoding="utf-8"))
     # The completed-review loader already validates these exact archived bytes.
     # Include the map itself so different code versions cannot be combined.
@@ -82,14 +82,14 @@ def _stage_definition(root: Path, record: dict) -> dict:
             "code_files": fingerprints["sha256"]}
 
 
-def _workflow(root: Path, record: dict, configuration: str) -> dict:
+def _workflow(root: Path, record: dict, workflow: str) -> dict:
     """Include every stage that produced this reviewed answer."""
     records = [record]
-    if configuration == "E+V":
+    if workflow == "E+V":
         # Matching V profiles alone would miss changes in the E that supplied it.
-        baseline = storage.load_run_record(root, f"runs/{record['plan_id']}/{record['input_run_id']}/output.json")
+        baseline = storage.load_run_record(root, f"runs/{record['plan_id']}/{record['input_run_id']}/run_details.json")
         records.insert(0, baseline)
-    return {"definition_version": 1, "configuration": configuration,
+    return {"definition_version": 1, "workflow": workflow,
             "stages": [_stage_definition(root, item) for item in records]}
 
 
@@ -101,14 +101,14 @@ class ReviewedInput:
     data: dict
     record: dict
     files: dict[str, bytes]
-    workflow: dict
+    workflow_definition: dict
 
 
 def _load_review(root: Path, folder: str, plan_id: str, review_id: str) -> ReviewedInput:
     """Use review's public snapshot API, then attach its execution definition."""
     snapshot = plan_reviews.load_completed_review(root, plan_id, review_id, folder=folder)
-    workflow = _workflow(root, snapshot.source_run, snapshot.record["configuration"])
-    return ReviewedInput(folder, plan_id, review_id, snapshot.data, snapshot.record, snapshot.files, workflow)
+    workflow_definition = _workflow(root, snapshot.source_run, snapshot.record["workflow"])
+    return ReviewedInput(folder, plan_id, review_id, snapshot.data, snapshot.record, snapshot.files, workflow_definition)
 
 
 def _compatible(snapshots: list[ReviewedInput]) -> None:
@@ -120,9 +120,9 @@ def _compatible(snapshots: list[ReviewedInput]) -> None:
     if len(set(hashes)) != len(hashes):
         raise ValueError("Duplicate original PDFs are not allowed under different plan IDs.")
     for item in snapshots:
-        if item.record["configuration"] != first.record["configuration"]:
-            raise ValueError("All reviewed plans must use the same configuration: E, E+V, or C.")
-        if item.workflow != first.workflow:
+        if item.record["workflow"] != first.record["workflow"]:
+            raise ValueError("All reviewed plans must use the same workflow: E, E+V, or C.")
+        if item.workflow_definition != first.workflow_definition:
             raise ValueError(f"Plan {item.plan_id} uses a different recorded workflow version: models, prompts, settings, software versions, or archived code differ.")
 
 
@@ -144,8 +144,8 @@ def _next_dataset(root: Path) -> str:
 def _recheck(root, snapshots, code):
     for original in snapshots:
         current = _load_review(root, original.folder, original.plan_id, original.review_id)
-        if current.files != original.files or current.workflow != original.workflow:
-            raise ValueError("Selected review inputs or workflow changed during assembly; retry with stable inputs.")
+        if current.files != original.files or current.workflow_definition != original.workflow_definition:
+            raise ValueError("Selected review inputs or workflow_definition changed during assembly; retry with stable inputs.")
     if _assembly_code() != code:
         raise ValueError("Dataset assembly code changed; retry with stable code.")
 
@@ -175,15 +175,15 @@ def build_heat_action_dataset(project_root: Path | str, review_paths: list[str])
     folder = ROOT + "/" + identifier
     contents = {"schema_version": 1, "dataset_id": identifier,
                 "created_at": datetime.now(timezone.utc).isoformat(),
-                "configuration": snapshots[0].record["configuration"], "review_scope": "open_issues_only",
-                "workflow": snapshots[0].workflow, "workflow_sha256": _workflow_sha(snapshots[0].workflow),
+                "workflow": snapshots[0].record["workflow"], "review_scope": "open_issues_only",
+                "workflow_definition": snapshots[0].workflow_definition, "workflow_definition_sha256": _workflow_sha(snapshots[0].workflow_definition),
                 "plans": [{"plan_id": item.plan_id, "review_id": item.review_id, "review_path": item.folder,
                            "run_id": item.record["source"]["run_id"],
                            "files": {name: sha256_bytes(raw) for name, raw in item.files.items()}} for item in snapshots],
                 "dataset": {"path": "heat_action_dataset.json", "sha256": sha256_bytes(raw_product),
                             "plan_count": len(snapshots), "action_count": sum(len(item.data["actions"]) for item in snapshots)},
                 "assembly_code_files": {name: sha256_bytes(raw) for name, raw in code.items()}}
-    _require_valid(_schema(contents, "dataset_contents"))
+    _require_valid(_schema(contents, "dataset_build_details"))
     _recheck(root, snapshots, code)
     destination = _dataset_file(root, folder)
     # Claim a fresh version. Input/code copies are evidence, not completion markers.
@@ -192,7 +192,9 @@ def build_heat_action_dataset(project_root: Path | str, review_paths: list[str])
         copy_folder = _dataset_file(root, f"{folder}/inputs/{item.plan_id}/{item.review_id}")
         copy_folder.mkdir(parents=True, exist_ok=False)
         for name, raw in item.files.items():
-            storage._publish_new_bytes(copy_folder / name, raw)
+            target = copy_folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            storage._publish_new_bytes(target, raw)
     for name, raw in code.items():
         target = _dataset_file(root, folder + "/artifacts/code/" + name)
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -201,7 +203,7 @@ def build_heat_action_dataset(project_root: Path | str, review_paths: list[str])
     _recheck(root, snapshots, code)
     # Publish completion only after checking the copied evidence and clean product.
     _check_package(root, folder, contents)
-    storage._publish_new_bytes(destination / "dataset_contents.json", json_bytes(contents))
+    storage._publish_new_bytes(destination / "dataset_build_details.json", json_bytes(contents))
     return folder
 
 
@@ -213,13 +215,13 @@ def _check_code(root, folder, fingerprints):
             raise ValueError("Assembly code paths must stay inside the archived code folder.")
         if sha256_bytes(_dataset_file(root, folder + "/artifacts/code/" + name).read_bytes()) != digest:
             raise ValueError("Preserved assembly code differs from its saved fingerprint.")
-    required = {"src/dataset_assembly.py", "src/plan_reviews.py", "schemas/heat_action_dataset.schema.json", "schemas/dataset_contents.schema.json"}
+    required = {"src/dataset_assembly.py", "src/plan_reviews.py", "schemas/heat_action_dataset.schema.json", "schemas/dataset_build_details.schema.json"}
     if not required.issubset(fingerprints):
         raise ValueError("Missing assembly code or schema evidence.")
 
 
 def _load_archived_reviews(root: Path, folder: str, selections: list[dict]) -> list[ReviewedInput]:
-    """Resolve fixed identities, then check each preserved four-file review."""
+    """Resolve fixed identities, then check each preserved review package."""
     snapshots = []
     for selection in selections:
         original, plan_id, review_id = _review_folder(selection["review_path"])
@@ -248,7 +250,7 @@ def _check_product(root: Path, folder: str, contents: dict, snapshots: list[Revi
 
 def _check_package(root: Path, folder: str, contents: dict) -> tuple[dict, dict]:
     """Check identity, archived reviews, common workflow, clean data, then code."""
-    _require_valid(_schema(contents, "dataset_contents"))
+    _require_valid(_schema(contents, "dataset_build_details"))
     if contents["dataset_id"] != folder.rsplit("/", 1)[1]:
         raise ValueError("Dataset identity differs from its folder.")
 
@@ -260,9 +262,9 @@ def _check_package(root: Path, folder: str, contents: dict) -> tuple[dict, dict]
 
     # A matching E/E+V/C label alone is insufficient: both settings and saved
     # execution-code versions must match the definition recorded at assembly.
-    workflow = snapshots[0].workflow
-    if (contents["configuration"] != snapshots[0].record["configuration"] or contents["workflow"] != workflow
-            or contents["workflow_sha256"] != _workflow_sha(workflow)):
+    workflow_definition = snapshots[0].workflow_definition
+    if (contents["workflow"] != snapshots[0].record["workflow"] or contents["workflow_definition"] != workflow_definition
+            or contents["workflow_definition_sha256"] != _workflow_sha(workflow_definition)):
         raise ValueError("The recorded common workflow differs from the preserved source runs.")
     data = _check_product(root, folder, contents, snapshots)
     _check_code(root, folder, contents["assembly_code_files"])
@@ -277,7 +279,7 @@ def load_heat_action_dataset(project_root: Path | str, dataset_path: str) -> tup
     """
     root = Path(project_root).resolve()
     folder, _ = _dataset_folder(dataset_path)
-    marker = _dataset_file(root, folder + "/dataset_contents.json")
+    marker = _dataset_file(root, folder + "/dataset_build_details.json")
     raw = marker.read_bytes()
     contents = validation._decode_json(raw.decode("utf-8"))
     result = _check_package(root, folder, contents)

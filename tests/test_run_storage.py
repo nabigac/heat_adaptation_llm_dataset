@@ -3,6 +3,8 @@
 The source PDF contains blank fixture pages; prepared text and model outputs are
 fictional. These tests check identity and preservation, not extraction fidelity.
 """
+
+from saved_json import read_json_file, write_json_file
 # The project fixture supplies real temporary files and a shared fictional
 # run_record from conftest.py. Read the lifecycle helpers first, then tests of
 # updates, file boundaries, linked runs, and interrupted writes. All filesystem
@@ -16,6 +18,7 @@ from pathlib import Path
 import pytest
 from pypdf import PdfWriter
 
+import run_files
 import storage
 import validation
 import agents
@@ -79,7 +82,7 @@ def active_run(project: Path, run_record: dict) -> str:
 
 def preserve_source_input(project: Path, path: str, record: dict) -> None:
     """Represent the source snapshot published before normal model execution."""
-    active = json.loads((project / path).read_text())
+    active = read_json_file(project / path)
     relative = f"artifacts/{active['stage']}_input.json"
     destination = project / Path(path).parent / relative
     if destination.exists():
@@ -89,10 +92,9 @@ def preserve_source_input(project: Path, path: str, record: dict) -> None:
     )
     saved_input = {"source_fingerprint": storage.preparation_text_fingerprint(preparation, pages)}
     if active["stage"] == "verifier":
-        baseline_path = f"runs/{active['plan_id']}/{active['input_run_id']}/output.json"
+        baseline_path = f"runs/{active['plan_id']}/{active['input_run_id']}/run_details.json"
         saved_input.update(input_run_id=active["input_run_id"],
-            input_run=storage.load_run_record(project, baseline_path),
-            input_run_fingerprint=hashlib.sha256((project / baseline_path).read_bytes()).hexdigest())
+            **run_files.verifier_snapshot(project, storage.load_run_record(project, baseline_path)))
     storage.save_run_file(project, path, relative, json.dumps(saved_input).encode())
 
 
@@ -180,7 +182,7 @@ def test_create_and_load_preserve_values_and_all_source_files(project: Path, run
     record = running(run_record)
     before_record = copy.deepcopy(record)
     path = storage.create_run_record(project, record)
-    assert path == "runs/plan_0099/run_extract_0001/output.json"
+    assert path == "runs/plan_0099/run_extract_0001/run_details.json"
     assert storage.load_run_record(project, path) == before_record
     assert record == before_record
     assert all((project / name).read_bytes() == data for name, data in before_sources.items())
@@ -225,7 +227,7 @@ def test_creation_refuses_occupied_run_folders(project: Path, run_record: dict, 
 def test_successful_finalization_round_trips_all_measurements(project: Path, active_run: str, run_record: dict) -> None:
     complete(project, active_run, run_record)
     assert storage.load_run_record(project, active_run) == run_record
-    assert json.loads((project / active_run).read_text())["elapsed_seconds"] == 1.0
+    assert read_json_file(project / active_run)["elapsed_seconds"] == 1.0
 
 
 @pytest.mark.parametrize("invalid_link", [False, True])
@@ -262,7 +264,7 @@ def test_real_repair_report_and_texts_can_be_saved_before_finalization(
     assert storage.load_run_record(project, active_run) == final
     assert (project / raw_path).read_bytes() == raw.encode("utf-8")
     assert (project / repaired_path).read_bytes() == json.dumps(answer, ensure_ascii=False).encode("utf-8")
-    assert json.loads((project / active_run).with_name("validation_report.json").read_text()) == result.report
+    assert read_json_file((project / active_run).with_name("validation_report.json")) == result.report
 
 
 def test_completed_run_keeps_loaded_settings_after_config_and_prompts_are_removed(project: Path, run_record: dict) -> None:
@@ -276,7 +278,7 @@ def test_completed_run_keeps_loaded_settings_after_config_and_prompts_are_remove
     config = {"schema_version": 1, "document_tools": tools, "profiles": [profile]}
     (project / "configs").mkdir()
     config_file = project / "configs/profiles.json"
-    config_file.write_text(json.dumps(config), encoding="utf-8")
+    write_json_file(config_file, config)
     prompt_files = []
     for index, prompt_path in enumerate(profile["prompt_paths"]):
         path = project / prompt_path
@@ -394,7 +396,7 @@ def test_raw_responses_are_preserved_verbatim_and_never_overwritten(project: Pat
     assert (project / empty).read_bytes() == b""
 
 
-@pytest.mark.parametrize("path", ["output.json", "tool_log.json", "../other.txt", "/tmp/file.txt", "C:/file.txt", "responses/../../other.txt"])
+@pytest.mark.parametrize("path", ["run_details.json", "tool_log.json", "../other.txt", "/tmp/file.txt", "C:/file.txt", "responses/../../other.txt"])
 def test_supporting_file_paths_cannot_replace_metadata_or_escape_the_run(project: Path, active_run: str, path: str) -> None:
     before = snapshot(project)
     with pytest.raises((ValueError, storage.RunValidationError)):
@@ -419,7 +421,7 @@ def test_tool_log_appends_in_order_and_must_be_linked_at_completion(project: Pat
     second = tool_entry(tool="ocr", result=None, elapsed_seconds=None, error="Controlled OCR error.")
     log_path = storage.append_run_tool_log(project, active_run, first)
     storage.append_run_tool_log(project, active_run, second)
-    assert json.loads((project / log_path).read_text()) == [first, second]
+    assert read_json_file(project / log_path) == [first, second]
     publish_response(project, active_run, run_record)
     with pytest.raises(storage.RunValidationError, match="link its preserved tool activity"):
         storage.save_run_record(project, run_record)
@@ -553,7 +555,7 @@ def test_failure_evidence_can_be_preserved_after_an_input_disappears(
         "truncated": None, "response_path": raw_path}]
     record.update(status="failed", ended_at="2026-11-03T12:00:01Z", error="Input unavailable; restore it before reuse.")
     storage.save_run_record(project, record)
-    assert json.loads((project / active_run).read_text()) == record
+    assert read_json_file(project / active_run) == record
     assert (project / raw_path).read_bytes() == b"Actual available response bytes."
     assert record["elapsed_seconds"] is None
     with pytest.raises(FileNotFoundError):
@@ -585,7 +587,7 @@ def test_content_collection_fields_must_use_the_selected_preparation_snapshot(pr
         storage.save_run_record(project, run_record)
 
 
-@pytest.mark.parametrize("file_name", ["output.json", "validation_report.json", "responses/response_01.json"])
+@pytest.mark.parametrize("file_name", ["run_details.json", "validation_report.json", "responses/response_01.json"])
 def test_missing_completed_run_files_are_not_recreated_or_substituted(project: Path, active_run: str, run_record: dict, file_name: str) -> None:
     complete(project, active_run, run_record)
     file = (project / active_run).parent / file_name
@@ -596,7 +598,7 @@ def test_missing_completed_run_files_are_not_recreated_or_substituted(project: P
     assert snapshot(project) == before
 
 
-@pytest.mark.parametrize("file_name", ["output.json", "validation_report.json", "tool_log.json"])
+@pytest.mark.parametrize("file_name", ["run_details.json", "validation_report.json", "tool_log.json"])
 def test_malformed_saved_json_is_reported_and_preserved(project: Path, active_run: str, run_record: dict, file_name: str) -> None:
     run_record["tool_log_path"] = storage.append_run_tool_log(project, active_run, tool_entry())
     complete(project, active_run, run_record)
@@ -610,7 +612,7 @@ def test_malformed_saved_json_is_reported_and_preserved(project: Path, active_ru
 
 
 def test_selected_run_path_must_match_the_saved_identity(project: Path, active_run: str) -> None:
-    other = project / "runs/plan_0099/run_extract_0002/output.json"
+    other = project / "runs/plan_0099/run_extract_0002/run_details.json"
     other.parent.mkdir()
     other.write_bytes((project / active_run).read_bytes())
     with pytest.raises(storage.RunValidationError, match="IDs do not match"):
@@ -793,7 +795,7 @@ def test_circular_retry_links_stop_with_a_clear_error(project: Path, active_run:
     storage.save_run_record(project, retry)
     # Simulate damaged saved data directly; public writers never create a cycle.
     failed["retry_of_run_id"] = "run_extract_0002"
-    (project / active_run).write_text(json.dumps(failed), encoding="utf-8")
+    write_json_file(project / active_run, failed)
     with pytest.raises(storage.RunValidationError, match="cycle"):
         storage.load_run_record(project, retry_path)
 
@@ -813,7 +815,7 @@ def test_interrupted_initial_publication_retains_the_attempt_folder(
     assert "Run files retained" in " ".join(error.value.__notes__)
     assert (project / "runs/plan_0099/run_extract_0001").is_dir()
     assert storage.next_run_id(project, "plan_0099", "extractor") == "run_extract_0002"
-    assert (project / "runs/plan_0099/run_extract_0001/output.json").exists() is committed
+    assert (project / "runs/plan_0099/run_extract_0001/run_details.json").exists() is committed
 
 
 @pytest.mark.parametrize("committed", [False, True], ids=["before-replacement", "after-replacement"])

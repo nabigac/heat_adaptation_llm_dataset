@@ -5,6 +5,8 @@ separate subprocess cases exercise the installed command and signal handling.
 These tests do not download models or extract real research plans.
 """
 
+from saved_json import read_json_file, write_json_file
+
 import asyncio
 import copy
 import json
@@ -36,7 +38,7 @@ COMMAND = REPOSITORY / ".venv/bin/heat-adaptation-llm-dataset"
 
 def arguments(root, **changes):
     values = {"source-path": loop.SOURCE, "profile": loop.PROFILE, "purpose": "comparison", **changes}
-    return ["run_extract_mode", loop.PLAN_ID, "--project-root", str(root),
+    return ["run_extraction_workflow", loop.PLAN_ID, "--project-root", str(root),
             *(value for key, item in values.items() for value in ("--" + key, str(item)))]
 
 
@@ -58,7 +60,7 @@ def ready(scripted, run_record, *, fenced=False):
 
 
 def output_record(root, number=1):
-    return root / f"runs/{loop.PLAN_ID}/run_extract_{number:04d}/output.json"
+    return root / f"runs/{loop.PLAN_ID}/run_extract_{number:04d}/run_details.json"
 
 
 def test_extract_runs_real_saved_workflow_and_reports_actual_files(project, scripted, facts, connected_cli, run_record, capsys):
@@ -68,7 +70,7 @@ def test_extract_runs_real_saved_workflow_and_reports_actual_files(project, scri
     record = storage.load_run_record(project, output_record(project).relative_to(project).as_posix())
     assert record["status"] == "succeeded" and len(scripted.requests) == 2
     assert "Status: succeeded" in output.out and "Model requests: 2" in output.out
-    assert f"Run record: runs/{loop.PLAN_ID}/run_extract_0001/output.json" in output.out
+    assert f"Run details: runs/{loop.PLAN_ID}/run_extract_0001/run_details.json" in output.out
     assert f"Validation report: runs/{loop.PLAN_ID}/run_extract_0001/validation_report.json" in output.out
     assert f"Quotation/page diagnostic: runs/{loop.PLAN_ID}/run_extract_0001/{agents.QUOTATION_PAGE_REPORT_PATH}" in output.out
     assert "Quotation/page flags: 0 possible page mismatches; 0 unmatched quotations; 0 unconfirmed spans." in output.out
@@ -101,7 +103,7 @@ def test_failed_execution_returns_nonzero_with_preserved_record(project, scripte
     assert cli.main(arguments(project)) == 1
     output = capsys.readouterr()
     assert "Status: failed" in output.out and "Error:" in output.err
-    assert json.loads(output_record(project).read_text())["status"] == "failed"
+    assert read_json_file(output_record(project))["status"] == "failed"
     assert len(scripted.requests) == (0 if failure == "overflow" else 1 if failure == "connection" else 2)
     if failure == "invalid":
         assert "[syntax]" in output.err and "Validation report:" in output.out
@@ -119,7 +121,7 @@ def test_unsaved_completion_reports_last_running_record_and_nonzero(project, scr
     output = capsys.readouterr()
     assert "Status: running" in output.out and "Saving error:" in output.err
     assert "Status: succeeded" not in output.out
-    assert json.loads(output_record(project).read_text())["status"] == "running"
+    assert read_json_file(output_record(project))["status"] == "running"
 
 
 def test_report_path_is_not_claimed_when_publication_failed(project, scripted, facts, connected_cli, run_record, monkeypatch, capsys):
@@ -177,7 +179,7 @@ def test_manual_retry_gets_new_id_and_preserves_failed_attempt(project, scripted
     old = output_record(project).read_bytes()
     ready(scripted, run_record)
     assert cli.main(arguments(project, **{"retry-of-run-id": "run_extract_0001"})) == 0
-    record = json.loads(output_record(project, 2).read_text())
+    record = read_json_file(output_record(project, 2))
     assert record["retry_of_run_id"] == "run_extract_0001" and record["status"] == "succeeded"
     assert output_record(project).read_bytes() == old
 
@@ -201,7 +203,7 @@ def test_comparison_run_reports_repairs_and_preserves_full_evidence(project, scr
     assert "Status: succeeded" in output.out and "Validation report:" in output.out
     assert "Repair [" in output.out and "Model requests: 2" in output.out
     assert "withheld" not in output.out
-    record = json.loads(output_record(project).read_text())
+    record = read_json_file(output_record(project))
     assert record["plan_data"]["actions"][0]["action"] == hidden
 
 
@@ -262,7 +264,7 @@ def test_comparison_subprocess_stderr_is_saved_without_terminal_disclosure(proje
     assert sentinel not in output.out + output.err
     log = output_record(project).parent / "artifacts/mcp_stderr.log"
     assert sentinel.encode() in log.read_bytes()
-    assert json.loads(output_record(project).read_text())["status"] == "succeeded"
+    assert read_json_file(output_record(project))["status"] == "succeeded"
 
 
 def test_mcp_diagnostic_save_failure_fails_the_stage_after_cleanup(project, scripted, facts, connected_cli, run_record, monkeypatch, capsys):
@@ -278,11 +280,11 @@ def test_mcp_diagnostic_save_failure_fails_the_stage_after_cleanup(project, scri
     output = capsys.readouterr()
     assert "Status: failed" in output.out and "diagnostic publication failure" in output.err
     assert len(scripted.requests) == 2
-    assert json.loads(output_record(project).read_text())["plan_data"] is None
+    assert read_json_file(output_record(project))["plan_data"] is None
 
 
 def test_installed_command_help_and_bad_profile_exit_status(project):
-    help_result = subprocess.run([str(COMMAND), "run_extract_mode", "--help"], text=True, capture_output=True, timeout=10)
+    help_result = subprocess.run([str(COMMAND), "run_extraction_workflow", "--help"], text=True, capture_output=True, timeout=10)
     assert help_result.returncode == 0 and "--source-path" in help_result.stdout and "--retry-of-run-id" in help_result.stdout
     failed = subprocess.run([str(COMMAND), *arguments(project, profile="missing")], text=True, capture_output=True, timeout=10)
     assert failed.returncode == 1 and "No profile named" in failed.stderr and "Traceback" not in failed.stderr
@@ -294,7 +296,7 @@ def test_installed_entrypoint_saves_a_successful_run_in_a_project_with_spaces(pr
     root = project.with_name("project with spaces")
     project.rename(root)
     fixture = tmp_path / "console_fixture.json"
-    fixture.write_text(json.dumps({"environment": facts, "answer": loop.answer(run_record)}))
+    write_json_file(fixture, {"environment": facts, "answer": loop.answer(run_record)})
     driver = tmp_path / "console_driver.py"
     driver.write_text('''import json,runpy,sys
 from pathlib import Path
@@ -317,15 +319,15 @@ runpy.run_path(command,run_name="__main__")
                             text=True, capture_output=True, timeout=20)
     assert result.returncode == 0, result.stderr
     assert "Status: succeeded" in result.stdout and "Model requests: 2" in result.stdout
-    record_path = output_record(root).relative_to(root).as_posix()
-    assert storage.load_run_record(root, record_path)["status"] == "succeeded"
+    run_details_path = output_record(root).relative_to(root).as_posix()
+    assert storage.load_run_record(root, run_details_path)["status"] == "succeeded"
     assert output_record(root).parent.joinpath("artifacts/mcp_stderr.log").is_file()
 
 
 @pytest.mark.parametrize("diagnostic_failure", [False, True])
 def test_sigint_returns_130_after_preserving_cancelled_run(project, facts, tmp_path, diagnostic_failure):
     environment = tmp_path / "environment.json"
-    environment.write_text(json.dumps(facts))
+    write_json_file(environment, facts)
     driver = tmp_path / "interrupt_driver.py"
     driver.write_text('''import asyncio,json,sys
 from pathlib import Path
@@ -363,7 +365,7 @@ raise SystemExit(cli.main(sys.argv[3:]))
         stdout, stderr = child.communicate(timeout=10)
         assert child.returncode == 130 and "Status: failed" in stdout
         assert "cancelled" in stderr and "Traceback" not in stderr
-        record = json.loads(output_record(project).read_text())
+        record = read_json_file(output_record(project))
         assert record["status"] == "failed" and record["ended_at"] is not None
         if diagnostic_failure:
             assert "diagnostics could not be saved" in record["error"] and "diagnostics could not be saved" in stderr

@@ -62,8 +62,8 @@ def _command_handlers() -> dict:
         "migrate_data_layout": _migrate_data_layout,
         "add_plan": _add_plan, "update_plan_data": _update_plan_data,
         "prepare_plan": _prepare_registered_plan,
-        "run_extract_mode": _run_model_mode, "run_verify_mode": _run_model_mode,
-        "run_collaboration_mode": _run_collaboration_mode,
+        "run_extraction_workflow": _run_model_workflow, "run_verification_workflow": _run_model_workflow,
+        "run_collaboration_workflow": _run_collaboration_workflow,
         "list_plans": _list_registered_plans, "list_profiles": _list_profiles,
         "create_expert_reference": _create_expert_reference,
         "validate_expert_reference": _validate_reference_command,
@@ -71,10 +71,10 @@ def _command_handlers() -> dict:
         "freeze_expert_reference": _freeze_expert_reference,
         "create_assessment": _create_assessment, "validate_assessment": _validate_assessment,
         "calculate_metrics": _calculate_metrics, "summarize_metrics": _summarize_metrics,
-        "create_review_draft": _create_review_draft,
-        "validate_review_draft": _validate_review_draft,
-        "validate_reviewed_plan": _validate_reviewed_plan,
-        "finalize_reviewed_plan": _finalize_reviewed_plan,
+        "create_dataset_for_review": _create_dataset_for_review,
+        "validate_dataset_for_review": _validate_dataset_for_review,
+        "validate_reviewed_dataset": _validate_reviewed_dataset,
+        "finalize_reviewed_dataset": _finalize_reviewed_dataset,
         "build_heat_action_dataset": _build_heat_action_dataset,
         "validate_heat_action_dataset": _validate_heat_action_dataset,
     }
@@ -105,16 +105,16 @@ def _validate_reference_command(root: Path, args: argparse.Namespace) -> None:
     _validate_expert_reference(root, args.plan_id)
 
 
-def _create_review_draft(root: Path, args: argparse.Namespace) -> None:
+def _create_dataset_for_review(root: Path, args: argparse.Namespace) -> None:
     """Create an editable answer from an exact eligible model run."""
-    path = plan_reviews.create_review_draft(root, args.plan_id, configuration=args.configuration, run_id=args.run_id)
-    print(f"Review draft: {path}/review_draft.json")
+    path = plan_reviews.create_dataset_for_review(root, args.plan_id, workflow=args.workflow, run_id=args.run_id)
+    print(f"Dataset for review: {path}/dataset_for_review.json")
     print("Edit plan_data and remaining open issues, then validate and finalize the review.")
 
 
-def _validate_review_draft(root: Path, args: argparse.Namespace) -> int:
+def _validate_dataset_for_review(root: Path, args: argparse.Namespace) -> int:
     """Distinguish invalid drafts from valid drafts with pending review work."""
-    report = plan_reviews.validate_review_draft(root, args.plan_id, args.review_id)
+    report = plan_reviews.validate_dataset_for_review(root, args.plan_id, args.review_id)
     if not report.valid:
         for problem in report.problems:
             print(problem.message, file=sys.stderr)
@@ -129,29 +129,29 @@ def _validate_review_draft(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
-def _finalize_reviewed_plan(root: Path, args: argparse.Namespace) -> None:
+def _finalize_reviewed_dataset(root: Path, args: argparse.Namespace) -> None:
     """Publish reviewed data only after its complete issue checks pass."""
-    path = plan_reviews.finalize_reviewed_plan(root, args.plan_id, args.review_id)
-    print(f"Reviewed plan: {path}/reviewed_plan.json")
-    print(f"Review record: {path}/review_record.json")
+    path = plan_reviews.finalize_reviewed_dataset(root, args.plan_id, args.review_id)
+    print(f"Expert-reviewed dataset: {path}/expert_reviewed_dataset.json")
+    print(f"Completed review details: {path}/completed_review_details.json")
     print("Finalized with review_scope open_issues_only; this does not establish a full expert audit.")
 
 
-def _validate_reviewed_plan(root: Path, args: argparse.Namespace) -> None:
+def _validate_reviewed_dataset(root: Path, args: argparse.Namespace) -> None:
     """Recheck completed snapshots without depending on an editable live draft."""
-    data, record = plan_reviews.load_reviewed_plan(root, args.plan_id, args.review_id)
-    print(f"Reviewed plan validation passed for {args.plan_id} / {args.review_id}.")
-    print(f"Configuration: {record['configuration']}; actions: {len(data['actions'])}")
+    data, record = plan_reviews.load_expert_reviewed_dataset(root, args.plan_id, args.review_id)
+    print(f"Expert-reviewed dataset validation passed for {args.plan_id} / {args.review_id}.")
+    print(f"Workflow: {record['workflow']}; actions: {len(data['actions'])}")
     print(f"Review scope: {record['review_scope']}")
 
 
 def _build_heat_action_dataset(root: Path, args: argparse.Namespace) -> None:
     """Combine explicitly selected completed reviews into a new version."""
     path = dataset_assembly.build_heat_action_dataset(root, args.review)
-    contents = json.loads(storage.resolve_project_path(root, path + "/dataset_contents.json").read_text(encoding="utf-8"))
+    contents = json.loads(storage.resolve_project_path(root, path + "/dataset_build_details.json").read_text(encoding="utf-8"))
     print(f"Heat adaptation action dataset: {path}/heat_action_dataset.json")
-    print(f"Dataset contents: {path}/dataset_contents.json")
-    print(f"Configuration: {contents['configuration']}")
+    print(f"Dataset build details: {path}/dataset_build_details.json")
+    print(f"Workflow: {contents['workflow']}")
     print(f"Plans: {contents['dataset']['plan_count']}; actions: {contents['dataset']['action_count']}")
 
 
@@ -160,7 +160,7 @@ def _validate_heat_action_dataset(root: Path, args: argparse.Namespace) -> None:
     path = f"{dataset_assembly.ROOT}/{args.dataset_id}"
     _, contents = dataset_assembly.load_heat_action_dataset(root, path)
     print(f"Heat adaptation action dataset validation passed for {contents['dataset_id']}.")
-    print(f"Configuration: {contents['configuration']}; plans: {contents['dataset']['plan_count']}; actions: {contents['dataset']['action_count']}")
+    print(f"Workflow: {contents['workflow']}; plans: {contents['dataset']['plan_count']}; actions: {contents['dataset']['action_count']}")
     print(f"Review scope: {contents['review_scope']}")
 
 
@@ -230,30 +230,30 @@ def _add_documents_commands(commands) -> None:
 
 def _add_model_execution_commands(commands) -> None:
     """Register model execution arguments as one workflow group."""
-    run_extract_mode_parser = commands.add_parser(
-        "run_extract_mode",
+    run_extraction_workflow_parser = commands.add_parser(
+        "run_extraction_workflow",
         help="Run and save one hosted extractor attempt with local MCP document tools.",
         allow_abbrev=False,
     )
-    run_extract_mode_parser.add_argument(
+    run_extraction_workflow_parser.add_argument(
         "--source-path", required=True,
         help="Project-relative path to the exact saved preparation.json.",
     )
-    _add_model_run_arguments(run_extract_mode_parser, stage="extractor")
+    _add_model_run_arguments(run_extraction_workflow_parser, stage="extractor")
 
-    run_verify_mode_parser = commands.add_parser(
-        "run_verify_mode",
+    run_verification_workflow_parser = commands.add_parser(
+        "run_verification_workflow",
         help="Verify a saved extraction and preserve a separate revised answer.",
         allow_abbrev=False,
     )
-    run_verify_mode_parser.add_argument(
+    run_verification_workflow_parser.add_argument(
         "--input-run-id",
         help="Exact successful extractor run ID with the same purpose; default: latest eligible E of that purpose. Retries retain their original E input.",
     )
-    _add_model_run_arguments(run_verify_mode_parser, stage="verifier")
+    _add_model_run_arguments(run_verification_workflow_parser, stage="verifier")
 
     collaboration_parser = commands.add_parser(
-        "run_collaboration_mode", help="Coordinate three hosted models from a prepared study plan.",
+        "run_collaboration_workflow", help="Coordinate three hosted models from a prepared study plan.",
         allow_abbrev=False,
     )
     collaboration_parser.add_argument("plan_id", help="Registered study plan ID.")
@@ -376,22 +376,22 @@ def _add_comparison_commands(commands) -> None:
 
 def _add_reviews_commands(commands) -> None:
     """Register reviews arguments as one workflow group."""
-    draft_parser = commands.add_parser("create_review_draft",
+    draft_parser = commands.add_parser("create_dataset_for_review",
         help="Copy a dataset-building answer for open-issue review.", allow_abbrev=False)
     draft_parser.add_argument("plan_id", help="Registered comparison or expansion plan ID.")
-    draft_parser.add_argument("--configuration", choices=tuple(plan_reviews.STAGES), required=True,
-        help="Chosen extraction configuration: E, E+V, or C.")
-    draft_parser.add_argument("--run-id", help="Exact successful dataset-building run; default: latest eligible run of this configuration.")
+    draft_parser.add_argument("--workflow", choices=tuple(plan_reviews.STAGES), required=True,
+        help="Chosen extraction workflow: E, E+V, or C.")
+    draft_parser.add_argument("--run-id", help="Exact successful dataset-building run; default: latest eligible run of this workflow.")
     _add_project_argument(draft_parser)
     for command, description in (
-        ("validate_review_draft", "Check a review draft without changing files."),
-        ("validate_reviewed_plan", "Recheck a completed reviewed plan and its preserved evidence."),
-        ("finalize_reviewed_plan", "Confirm all issues addressed and publish clean plan data with separate review history."),
+        ("validate_dataset_for_review", "Check a review draft without changing files."),
+        ("validate_reviewed_dataset", "Recheck a completed reviewed dataset and its preserved evidence."),
+        ("finalize_reviewed_dataset", "Confirm all issues addressed and publish clean plan data with separate review history."),
     ):
         review_parser = commands.add_parser(command, help=description, allow_abbrev=False)
         review_parser.add_argument("plan_id", help="Registered plan ID.")
         review_parser.add_argument("--review-id", required=True, help="Exact review_NNNN draft ID.")
-        if command == "validate_review_draft":
+        if command == "validate_dataset_for_review":
             review_parser.add_argument("--require-complete", action="store_true", help="Fail if any issues remain open.")
         _add_project_argument(review_parser)
 
@@ -401,7 +401,7 @@ def _add_datasets_commands(commands) -> None:
     dataset_parser = commands.add_parser("build_heat_action_dataset",
         help="Combine exact completed plan reviews into a new preserved dataset version.", allow_abbrev=False)
     dataset_parser.add_argument("--review", action="append", required=True,
-        help="Project-relative completed review folder or reviewed_plan.json; repeat once per plan. No latest-review default.")
+        help="Project-relative completed review folder or expert_reviewed_dataset.json; repeat once per plan. No latest-review default.")
     _add_project_argument(dataset_parser)
     validation_parser = commands.add_parser("validate_heat_action_dataset",
         help="Recheck a preserved combined dataset without creating another version.", allow_abbrev=False)
@@ -439,13 +439,13 @@ def _add_project_argument(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def _run_model_mode(root: Path, args: argparse.Namespace) -> int:
+def _run_model_workflow(root: Path, args: argparse.Namespace) -> int:
     """Bridge the synchronous terminal to one asynchronous saved run.
 
     All attempts expose the same operational feedback. Experts track prior
     exposure and final selections manually; a label certifies neither.
     """
-    verifying = args.command == "run_verify_mode"
+    verifying = args.command == "run_verification_workflow"
     stage = "verifier" if verifying else "extractor"
     operation = "Verification" if verifying else "Extraction"
     try:
@@ -477,10 +477,10 @@ def _run_model_mode(root: Path, args: argparse.Namespace) -> int:
 
     record = saved.record  # Last published status, even when completion could not be saved.
     print(f"Status: {record['status']}")
-    print(f"Run record: {saved.record_path}")
+    print(f"Run details: {saved.run_details_path}")
     if verifying:
         print(f"Extractor input: {_display_text(record['input_run_id'])}")
-    folder = PurePosixPath(saved.record_path).parent
+    folder = PurePosixPath(saved.run_details_path).parent
     report = saved.execution.final_validation.report if saved.execution and saved.execution.final_validation else None
     diagnostic = getattr(saved.execution, "quotation_diagnostics", None)
     if report is not None:
@@ -520,7 +520,7 @@ def _run_model_mode(root: Path, args: argparse.Namespace) -> int:
     return 130 if cancelled else (0 if record["status"] == "succeeded" and not saved.persistence_error else 1)
 
 
-def _run_collaboration_mode(root: Path, args: argparse.Namespace) -> int:
+def _run_collaboration_workflow(root: Path, args: argparse.Namespace) -> int:
     """Display published C status, including cancellation and saving failures."""
     async def execute():
         try:
@@ -538,11 +538,11 @@ def _run_collaboration_mode(root: Path, args: argparse.Namespace) -> int:
         print("Collaboration interrupted; inspect saved records before retrying.", file=sys.stderr)
         return 130
     print(f"Status: {saved.record['status']}")
-    print(f"Run record: {saved.record_path}")
+    print(f"Run details: {saved.run_details_path}")
     print(f"Model requests: {len(saved.record['model_calls'])}")
     if saved.record["tool_log_path"]:
         print(f"Tool log: {saved.record['tool_log_path']}")
-    folder = PurePosixPath(saved.record_path).parent
+    folder = PurePosixPath(saved.run_details_path).parent
     for name, label in (("validation_report.json", "Validation report"),
                         (QUOTATION_PAGE_REPORT_PATH, "Quotation/page diagnostic")):
         if storage.resolve_project_path(root, f"{folder}/{name}").is_file():
@@ -585,14 +585,14 @@ def _add_plan(root: Path, args: argparse.Namespace) -> None:
 
 def _prepare_plan(root: Path, plan_id: str, *, ocr_enabled: bool = True) -> int:
     """Run preparation, display its saved outcome, and return the stage exit status."""
-    preparation, record_path = documents.prepare_document(root, plan_id, ocr_enabled=ocr_enabled)
+    preparation, run_details_path = documents.prepare_document(root, plan_id, ocr_enabled=ocr_enabled)
     # Report paths returned by the workflow, rather than guessing which numbered
     # attempt was saved. A retained failed attempt also has useful report paths.
     print(f"Preparation for {preparation['plan_id']}.")
     print(f"Status: {preparation['status']}")
     page_count = preparation["page_count"]
     print(f"Page count: {page_count if page_count is not None else 'unknown'}")
-    print(f"Preparation record: {record_path}")
+    print(f"Preparation record: {run_details_path}")
     print(f"Page data: {preparation['pages_path']}")
     print("Registry: data/registry/plans.json")
     if preparation["problem"] is not None:
@@ -696,10 +696,10 @@ def _create_assessment(root: Path, args: argparse.Namespace) -> None:
     )
     print(f"Assessment: {path}")
     metadata = json.loads(storage.resolve_project_path(root, f"{path}/metadata.json").read_text(encoding="utf-8"))
-    for configuration, run in metadata["runs"].items():
-        print(f"{configuration}: {run['run_id']}")
-    print("Created metadata.json, action_scores.csv, output_review.csv, and verifier_resolutions.csv.")
-    print("Judgment fields are pending. Read metadata instructions and confirm activity grouping before assessment.")
+    for workflow, run in metadata["runs"].items():
+        print(f"{workflow}: {run['run_id']}")
+    print("Created metadata.json, action_scores.csv, extracted_action_review.csv, and verifier_resolutions.csv.")
+    print("Judgment fields are pending. Read metadata instructions and confirm action grouping before assessment.")
     print("Creation makes no model calls and calculates no metrics.")
 
 
@@ -713,15 +713,15 @@ def _validate_assessment(root: Path, args: argparse.Namespace) -> int:
         return 1
     print(f"Assessment validation passed for {_display_text(args.plan_id)} / {_display_text(args.assessment_id)}.")
     print("Manual review: " + ("complete" if report.complete else "pending"))
-    for configuration in assessment_validation.CONFIGURATIONS:
-        states = [f"{label}: {'complete' if report.readiness[key][configuration] else 'pending'}"
-                  for key, label in (("reference_actions", "reference scores"), ("output_support", "output support"),
-                                     ("output_evidence", "output evidence"))]
-        print(configuration + " — " + "; ".join(states))
+    for workflow in assessment_validation.WORKFLOWS:
+        states = [f"{label}: {'complete' if report.readiness[key][workflow] else 'pending'}"
+                  for key, label in (("reference_actions", "reference scores"), ("extracted_action_support", "output support"),
+                                     ("extracted_action_evidence", "output evidence"))]
+        print(workflow + " — " + "; ".join(states))
     print("V resolution review: " + ("complete" if report.readiness["verifier_resolutions"] else "pending"))
     print(f"Pending fields/coverage gaps: {len(report.pending)}")
     for item in report.pending[:20]:
-        context = f" ({item.configuration})" if item.configuration else ""
+        context = f" ({item.workflow})" if item.workflow else ""
         print(f"[pending{context}] {item.location}: {item.message}")
     if len(report.pending) > 20:
         print(f"{len(report.pending) - 20} further pending fields/coverage gaps.")
@@ -738,13 +738,13 @@ def _calculate_metrics(root: Path, args: argparse.Namespace) -> None:
     print(f"Metrics: {path}")
     result = json.loads(storage.resolve_project_path(root, f"{path}/results.json").read_text(encoding="utf-8"))
     print("Manual review: " + ("complete" if result["review"]["complete"] else "pending"))
-    for configuration, data in result["configurations"].items():
+    for workflow, data in result["workflows"].items():
         values = []
         for name in ("action_score_percentage", "unsupported_action_count", "adequate_evidence_percentage"):
             measure = data["metrics"][name]
             value = f"{measure['value']:.6g}" if measure["status"] == "available" else measure["status"]
             values.append(f"{name}: {value}")
-        print(configuration + " — " + "; ".join(values))
+        print(workflow + " — " + "; ".join(values))
     print("Saved results.json, summary.csv, exact assessment inputs, and calculation code.")
     print(f"Per-plan {result['purpose']} results; expert judgments establish source correctness.")
 
@@ -758,7 +758,7 @@ def _summarize_metrics(root: Path, args: argparse.Namespace) -> None:
     for measure in report["aggregates"]:
         if measure["metric"] == "action_score_percentage":
             value = f"{measure['value']:.6g}" if measure["status"] == "available" else measure["status"]
-            print(f"{measure['scope']} / {measure['configuration']}: {value} {measure['unit']}; "
+            print(f"{measure['scope']} / {measure['workflow']}: {value} {measure['unit']}; "
                   f"{measure['contributing_plan_count']} contributing plans; {len(measure['excluded_plans'])} excluded.")
     print("Saved summary.json, summary.csv, selected result copies, and calculation code.")
     print("Each measure records its contributing/excluded plans.")
@@ -786,7 +786,7 @@ def _list_plans(root: Path) -> None:
 def _list_profiles(root: Path, args: argparse.Namespace) -> None:
     """Show command-level choices without credentials, inference, or file writes."""
     configuration = agents.load_profiles(root, config_path=args.config_path)
-    commands = {"extractor": ("E", "run_extract_mode"), "verifier": ("V", "run_verify_mode")}
+    commands = {"extractor": ("E", "run_extraction_workflow"), "verifier": ("V", "run_verification_workflow")}
     profiles = [
         agents.load_profile(root, profile["name"], stage=profile["stage"], config_path=args.config_path)
         for profile in configuration["profiles"] if profile["stage"] in commands
@@ -819,7 +819,7 @@ def _list_profiles(root: Path, args: argparse.Namespace) -> None:
             print(f"  Protected final window: {_elapsed_ceiling(profile['final_generation_seconds'])}; "
                   "E+V reserves this for the final V answer")
     for binding, actors in collaborations:
-        print(f"C: {_display_text(binding['name'])} (run_collaboration_mode; comparison or dataset_building)")
+        print(f"C: {_display_text(binding['name'])} (run_collaboration_workflow; comparison or dataset_building)")
         for actor, profile in actors.items():
             _print_profile_model(actor, profile)
         limits = binding["limits"]

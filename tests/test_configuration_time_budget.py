@@ -40,7 +40,10 @@ def set_limit(project, seconds, *, profile=loop.PROFILE):
 def known_extractor_duration(project, baseline, seconds):
     # Only this isolated fixture is changed, before taking preservation snapshots.
     baseline.record["elapsed_seconds"] = seconds
-    (project / baseline.record_path).write_text(json.dumps(baseline.record))
+    file = project / baseline.run_details_path
+    details = json.loads(file.read_text())
+    details["elapsed_seconds"] = seconds
+    file.write_text(json.dumps(details))
 
 
 def test_extraction_clock_includes_setup_and_clips_both_model_requests(
@@ -96,7 +99,7 @@ def test_extraction_cannot_succeed_after_its_deadline(
     if expire_on == "final":
         assert result.execution.model_attempts[1].request.timeout_seconds == 4
     assert scripted.client.closed
-    assert saved.storage.load_run_record(project, result.record_path) == result.record
+    assert saved.storage.load_run_record(project, result.run_details_path) == result.record
 
 
 def test_document_wait_uses_remaining_time_and_cannot_trigger_another_model_call(
@@ -134,7 +137,7 @@ def test_verification_deducts_only_its_pinned_extraction_duration(
     project, baseline, scripted, monkeypatch,
 ):
     known_extractor_duration(project, baseline, 60)
-    original = verifier.saved_bytes((project / baseline.record_path).parent)
+    original = verifier.saved_bytes((project / baseline.run_details_path).parent)
     set_limit(project, 100, profile=verifier.PROFILE)
     clock = Clock()
     monkeypatch.setattr(agents, "time", clock)
@@ -147,8 +150,8 @@ def test_verification_deducts_only_its_pinned_extraction_duration(
     report = json.loads((saved.folder(project, result) / "artifacts/time_budget.json").read_text())
     assert report == {"configuration_limit_seconds": 100, "input_run_id": baseline.record["run_id"],
                       "extractor_elapsed_seconds": 60, "stage_allowance_seconds": 40}
-    assert verifier.saved_bytes((project / baseline.record_path).parent) == original
-    assert saved.storage.load_run_record(project, result.record_path) == result.record
+    assert verifier.saved_bytes((project / baseline.run_details_path).parent) == original
+    assert saved.storage.load_run_record(project, result.run_details_path) == result.record
 
 
 @pytest.mark.parametrize("duration", [100, 101])
@@ -174,7 +177,7 @@ def test_verifier_retry_receives_a_new_attempt_with_the_same_e_deduction(
     scripted.hooks = [lambda body: setattr(clock, "now", 41)]
     failed = verifier.execute(project, scripted)
     assert failed.record["status"] == "failed"
-    original = verifier.saved_bytes((project / failed.record_path).parent)
+    original = verifier.saved_bytes((project / failed.run_details_path).parent)
     clock.now = 0
     scripted.requests.clear()
     scripted.client = loop.FakeClient()
@@ -184,7 +187,7 @@ def test_verifier_retry_receives_a_new_attempt_with_the_same_e_deduction(
     assert retried.record["status"] == "succeeded", retried.record["error"]
     assert retried.execution.model_attempts[0].request.timeout_seconds == 40
     assert retried.record["input_run_id"] == failed.record["input_run_id"]
-    assert verifier.saved_bytes((project / failed.record_path).parent) == original
+    assert verifier.saved_bytes((project / failed.run_details_path).parent) == original
 
 
 @pytest.mark.parametrize("duration", [None, -1, float("inf"), float("nan"), True])
@@ -194,7 +197,7 @@ def test_unknown_or_invalid_baseline_duration_cannot_create_a_timed_budget(
     set_limit(project, 100, profile=verifier.PROFILE)
     packet = agents.build_verifier_input(project, loop.PLAN_ID,
         profile_name=verifier.PROFILE, purpose="comparison")
-    packet.input_run["elapsed_seconds"] = duration
+    packet.input_run_details["elapsed_seconds"] = duration
     with pytest.raises(ValueError, match="recorded elapsed duration"):
         agents._configuration_time_budget(packet)
 
@@ -300,7 +303,7 @@ def test_setup_reaching_final_window_skips_investigation_and_still_saves_a_valid
     assert result.record["status"] == "succeeded", result.record["error"]
     assert [a.phase for a in result.execution.model_attempts] == ["final"]
     assert not scripted.client.entered
-    assert saved.storage.load_run_record(project, result.record_path) == result.record
+    assert saved.storage.load_run_record(project, result.run_details_path) == result.record
 
 
 @pytest.mark.parametrize("duration", [71, 99])

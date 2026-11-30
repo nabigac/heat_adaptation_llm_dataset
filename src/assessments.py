@@ -1,7 +1,7 @@
 """Create assessment inputs from exact saved runs and a frozen reference.
 
 Creation copies context and leaves every expert judgment blank. It never calls a
-model, matches activities by ID, calculates scores, or changes research inputs.
+model, matches actions by ID, calculates scores, or changes research inputs.
 """
 
 import csv
@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 from datetime import datetime, timezone
 
+import run_files
 import expert_files
 import storage
 import validation
@@ -20,12 +21,12 @@ from legacy_records import canonical_data_path, effective_run_purpose
 
 PREFIXES = {"extractor": "run_extract", "verifier": "run_verify", "collaboration": "run_collaboration"}
 ACTION_COLUMNS = (
-    "configuration", "run_id", "reference_action_id", "reference_action", "reference_evidence",
-    "matched_output_action_ids", "score", "reason",
+    "workflow", "run_id", "reference_action_id", "reference_action", "reference_evidence",
+    "matched_extracted_action_ids", "score", "reason",
 )
 OUTPUT_COLUMNS = (
-    "configuration", "run_id", "output_activity_id", "output_action_ids", "activity_description",
-    "evidence", "activity_supported", "evidence_adequate", "reason",
+    "workflow", "run_id", "action_group_id", "extracted_action_ids", "action_description",
+    "evidence", "action_supported", "evidence_adequate", "reason",
 )
 RESOLUTION_COLUMNS = (
     "issue_id", "related_action_id", "extractor_description", "verifier_description",
@@ -34,13 +35,13 @@ RESOLUTION_COLUMNS = (
 INSTRUCTIONS = [
     "All study work uses comparison. Check final versions and first-successful-run selections against the manual study log; this form does not certify which runs belong in the final analysis.",
     "All judgment cells start blank (pending). A blank score is not zero, and blank judgments are not false.",
-    "action_scores.csv: match by meaning. Enter matched_output_action_ids as a JSON list, for example [\"action_0001\", \"action_0003\"]. Use [] for a confirmed omission. Score 0, 0.5, or 1 and give a reason.",
-    "output_review.csv starts with one candidate activity per output record. Confirm activity grouping before scoring: combine repeated/split records or split bundled activities. Each group needs a unique output_activity_id within its configuration and a JSON list of output_action_ids.",
-    "activity_description can label a regrouped activity. Evidence is reading context copied from linked output records; keep its original quotations/pages and judge the saved outputs and PDF. IDs are local to each dataset. Supported activity does not imply every detail is correct.",
-    "For activity_supported, evidence_adequate, and confirmed, use yes, no, or undetermined and explain the judgment. Leave unreviewed cells blank.",
+    "action_scores.csv: match by meaning. Enter matched_extracted_action_ids as a JSON list, for example [\"action_0001\", \"action_0003\"]. Use [] for a confirmed omission. Score 0, 0.5, or 1 and give a reason.",
+    "extracted_action_review.csv starts with one candidate action per output record. Confirm action grouping before scoring: combine repeated/split records or split bundled actions. Each group needs a unique action_group_id within its workflow and a JSON list of extracted_action_ids.",
+    "action_description can label a regrouped action. Evidence is reading context copied from linked extracted records; keep its original quotations/pages and judge the saved extracted datasets and PDF. IDs are local to each dataset. Supported action does not imply every detail is correct.",
+    "For action_supported, evidence_adequate, and confirmed, use yes, no, or undetermined and explain the judgment. Leave unreviewed cells blank.",
     "verifier_resolutions.csv contains initially open E issues that V marks resolved by verifier. Confirm only when every grouped concern is addressed. C issues and reference issues are separate.",
-    "Metadata fixes the selected inputs; newer runs do not replace them. Keep original outputs and the frozen reference intact. Later corrections belong in review drafts from fresh dataset_building runs.",
-    "Metrics cover the selected successful outputs. Failed and superseded attempts remain execution history and are excluded from study outcomes.",
+    "Metadata fixes the selected inputs; newer runs do not replace them. Keep original extracted datasets and the frozen reference intact. Later corrections belong in review drafts from fresh dataset_building runs.",
+    "Metrics cover the selected successful extracted datasets. Failed and superseded attempts remain execution history and are excluded from study outcomes.",
 ]
 
 
@@ -57,7 +58,7 @@ def _run_snapshot(root, plan_id, stage, run_id):
     match = re.fullmatch(rf"{prefix}_([0-9]+)", run_id) if isinstance(run_id, str) else None
     if match is None or not match[1].strip("0"):
         raise ValueError(f"Expected a numbered {prefix}_NNNN ID.")
-    relative = f"runs/{plan_id}/{run_id}/output.json"
+    relative = f"runs/{plan_id}/{run_id}/run_details.json"
     path = storage.resolve_project_path(root, relative)
     raw = path.read_bytes()
     record = storage.load_run_record(root, relative)
@@ -66,7 +67,7 @@ def _run_snapshot(root, plan_id, stage, run_id):
     if (record["plan_id"] != plan_id or record["stage"] != stage
             or record["status"] != "succeeded" or effective_run_purpose(record["purpose"]) != "comparison"):
         raise ValueError(f"Select a validated, successful comparison {stage} run for this plan: {run_id}")
-    return {"record": record, "record_path": relative, "record_sha256": _fingerprint(raw)}
+    return {"record": record, **run_files.identity(root, record)}
 
 
 def _select_run(root, plan_id, stage, *, run_id=None, source_path=None, input_run_id=None):
@@ -164,25 +165,25 @@ def _csv_bytes(columns, rows):
 
 
 def _review_files(reference, snapshots):
-    scores, outputs = [], []
-    for configuration, snapshot in snapshots.items():
+    scores, extracted_datasets = [], []
+    for workflow, snapshot in snapshots.items():
         record = snapshot["record"]
         for action in reference["plan_data"]["actions"]:
             scores.append({
-                "configuration": configuration, "run_id": record["run_id"],
+                "workflow": workflow, "run_id": record["run_id"],
                 "reference_action_id": action["action_id"], "reference_action": action["action"],
                 "reference_evidence": _json(action["evidence"]),
             })
         for number, action in enumerate(record["plan_data"]["actions"], 1):
-            outputs.append({
-                "configuration": configuration, "run_id": record["run_id"],
-                "output_activity_id": f"activity_{number:04d}",
-                "output_action_ids": _json([action["action_id"]]),
-                "activity_description": action["action"], "evidence": _json(action["evidence"]),
+            extracted_datasets.append({
+                "workflow": workflow, "run_id": record["run_id"],
+                "action_group_id": f"group_{number:04d}",
+                "extracted_action_ids": _json([action["action_id"]]),
+                "action_description": action["action"], "evidence": _json(action["evidence"]),
             })
     return {
         "action_scores.csv": _csv_bytes(ACTION_COLUMNS, scores),
-        "output_review.csv": _csv_bytes(OUTPUT_COLUMNS, outputs),
+        "extracted_action_review.csv": _csv_bytes(OUTPUT_COLUMNS, extracted_datasets),
         "verifier_resolutions.csv": _csv_bytes(RESOLUTION_COLUMNS, _verifier_resolution_rows(snapshots)),
     }
 
@@ -222,14 +223,16 @@ def _recheck_inputs(root, plan_id, metadata):
     """Recheck exact saved inputs for assessment creation and validation."""
     identities = [(metadata["reference"]["path"], metadata["reference"]["sha256"]),
                   (metadata["reference"]["freeze_path"], metadata["reference"]["freeze_sha256"])]
-    identities.extend((run["record_path"], run["record_sha256"]) for run in metadata["runs"].values())
+    for run in metadata["runs"].values():
+        identities.extend((run[path], run[fingerprint]) for path, fingerprint in (
+            ("run_details_path", "run_details_sha256"), ("extracted_dataset_path", "extracted_dataset_sha256")))
     for path, expected in identities:
         if _fingerprint(storage.resolve_project_path(root, path).read_bytes()) != expected:
             raise ValueError(f"An assessment input changed; its recorded fingerprint no longer matches: {path}")
     for run in metadata["runs"].values():
         # The output fingerprint pins the accepted record. Its supporting files
         # must also remain valid at use, not merely at selection.
-        storage.load_run_record(root, run["record_path"])
+        storage.load_run_record(root, run["run_details_path"])
     expert_files.validate_expert_reference(root, plan_id)
     _, preparation, pages = storage.load_plan_preparation(root, plan_id, metadata["source"]["preparation_path"])
     if storage.preparation_text_fingerprint(preparation, pages) != metadata["source"]["fingerprint"]:
@@ -269,10 +272,12 @@ def create_assessment(
             "preparation_path": source_path, "fingerprint": storage.preparation_text_fingerprint(preparation, pages),
             "document_sha256": preparation["document_sha256"].lower(), "page_count": preparation["page_count"],
         },
-        "runs": {configuration: {
-            "run_id": snapshot["record"]["run_id"], "record_path": snapshot["record_path"],
-            "record_sha256": snapshot["record_sha256"], "selected_via": snapshot["selected_via"],
-        } for configuration, snapshot in snapshots.items()},
+        "runs": {workflow: {
+            "run_id": snapshot["record"]["run_id"], "run_details_path": snapshot["run_details_path"],
+            "run_details_sha256": snapshot["run_details_sha256"], "selected_via": snapshot["selected_via"],
+            "extracted_dataset_path": snapshot["extracted_dataset_path"],
+            "extracted_dataset_sha256": snapshot["extracted_dataset_sha256"],
+        } for workflow, snapshot in snapshots.items()},
         "instructions": list(INSTRUCTIONS),
     }
     problems = validation.validate_assessment_metadata(metadata)

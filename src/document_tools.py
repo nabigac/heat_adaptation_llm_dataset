@@ -599,25 +599,25 @@ class RunDocumentTools(PreparedDocumentTools):
 
     The trusted Python caller supplies the record path once. The LLM can choose
     only a physical page number; it cannot choose files, settings or a different
-    run. Settings come from output.json rather than today's editable profiles.
+    run. Settings come from run_details.json rather than today's editable profiles.
     PDF bytes are checked and frozen at startup so later filesystem edits cannot
     silently change what OCR reads. Preparation text remains a separate reading.
     """
 
     def __init__(self, project_root: Path | str, plan_id: str, *, source_path: str,
-                 run_record_path: str, expected_source_fingerprint: str | None = None) -> None:
+                 run_details_path: str, expected_source_fingerprint: str | None = None) -> None:
         from storage import load_run_record, resolve_project_path
 
         super().__init__(project_root, plan_id, source_path=source_path,
                          expected_source_fingerprint=expected_source_fingerprint)
         self._root = Path(project_root).resolve()
-        self._record_path = run_record_path
+        self._run_details_path = run_details_path
         try:
-            record = load_run_record(self._root, run_record_path)
+            record = load_run_record(self._root, run_details_path)
             if record["status"] != "running" or record["plan_id"] != plan_id or record["source_path"] != source_path:
                 raise DocumentToolError("OCR requires an active run for exactly the selected plan and preparation.")
             self._run_id = record["run_id"]
-            self._folder = str(PurePosixPath(run_record_path).parent)
+            self._folder = str(PurePosixPath(run_details_path).parent)
             self._tools = deepcopy(record["settings"]["document_tools"])
             self.ocr_enabled = self._tools["ocr_enabled"]
             self._reader = None  # Loading cached neural-network weights waits for the first request.
@@ -649,7 +649,7 @@ class RunDocumentTools(PreparedDocumentTools):
         try:
             # The storage layer checks the active record, refuses overwrites,
             # and prevents symlinks/path traversal escaping this run's folder.
-            return save_run_file(self._root, self._record_path, path, raw)
+            return save_run_file(self._root, self._run_details_path, path, raw)
         except Exception as error:
             raise OcrArtifactError(f"Cannot preserve OCR evidence at {path}: {type(error).__name__}: {error}") from error
 
@@ -736,7 +736,7 @@ class RunDocumentTools(PreparedDocumentTools):
 def create_document_tool_server(
     project_root: Path | str, plan_id: str, *, source_path: str,
     expected_source_fingerprint: str | None = None,
-    run_record_path: str | None = None,
+    run_details_path: str | None = None,
 ) -> "MCPServer":
     """Expose saved-text tools and optionally run-bound OCR; do not start yet.
 
@@ -752,12 +752,12 @@ def create_document_tool_server(
     from mcp.types import ToolAnnotations
     from pydantic import Field
 
-    if run_record_path is None:
+    if run_details_path is None:
         document = PreparedDocumentTools(project_root, plan_id, source_path=source_path,
                                          expected_source_fingerprint=expected_source_fingerprint)
     else:
         document = RunDocumentTools(project_root, plan_id, source_path=source_path,
-                                   run_record_path=run_record_path,
+                                   run_details_path=run_details_path,
                                    expected_source_fingerprint=expected_source_fingerprint)
     server = MCPServer(
         "heat-adaptation-document-tools",
@@ -848,12 +848,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--plan-id", required=True, help="Registered plan ID; tools cannot change this selection.")
     parser.add_argument("--source-path", required=True, help="Project-relative path to the selected saved preparation.json.")
     parser.add_argument("--expected-source-fingerprint", help="Optional text-snapshot fingerprint supplied by the agent.")
-    parser.add_argument("--run-record-path", help="Selected active output.json; enables OCR only when its saved settings permit it.")
+    parser.add_argument("--run-details-path", help="Selected active run_details.json; enables OCR only when its saved settings permit it.")
     args = parser.parse_args(argv)
     try:
         server = create_document_tool_server(args.project_root, args.plan_id, source_path=args.source_path,
                                              expected_source_fingerprint=args.expected_source_fingerprint,
-                                             run_record_path=args.run_record_path)
+                                             run_details_path=args.run_details_path)
     except DocumentToolError as error:
         parser.error(str(error))
     # This is a separate local process, not an HTTP server and not the model API

@@ -1,6 +1,6 @@
 """Publish C attempts without widening the historical E/V record contract.
 
-Only output.json and the append-only tool log change while an attempt is active.
+Only run_details.json and the append-only tool log change while an attempt is active.
 Supporting evidence is published once. One Python recorder owns an attempt;
 MCP may add immutable OCR files but never changes the record itself.
 """
@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 from collaboration_contracts import SCHEMAS, validate_bindings, validate_collaboration_response
 from models import _json_object
 import storage
+import run_files
 from artifact_io import canonical_json_bytes
 from validation import parse_utc_timestamp, require_run_purpose, validate_run_purpose, _nonfinite_json_numbers, _validate_structure, validate_validation_report
 from legacy_records import canonical_data_path, effective_run_purpose, validation_view
@@ -48,19 +49,19 @@ def validate_record(record, *, check_settings=True):
             raise ValueError("Recorded C requests and tool submissions exceed their limits.")
 
 
-def record_path(record):
+def run_details_path(record):
     storage._require_run_identifier(record["plan_id"])
     storage._require_run_identifier(record["run_id"])
-    return f"runs/{record['plan_id']}/{record['run_id']}/output.json"
+    return f"runs/{record['plan_id']}/{record['run_id']}/run_details.json"
 
 
 def read_record(root, path, *, check_settings=True):
     """Read identity/lifecycle without needing a source that may have failed."""
     if not storage._is_collaboration_record(path):
-        raise ValueError("Select runs/<plan_id>/run_collaboration_NNNN/output.json.")
-    record = _json_object(storage._run_record_file(root, path).read_bytes())
+        raise ValueError("Select runs/<plan_id>/run_collaboration_NNNN/run_details.json.")
+    record = run_files.read(root, path)
     validate_record(record, check_settings=check_settings)
-    if record_path(record) != path:
+    if run_details_path(record) != path:
         raise ValueError("C record identity differs from its folder.")
     return record
 
@@ -84,7 +85,7 @@ def _check_retry(root, record):
     retry_id = record["retry_of_run_id"]
     if retry_id is None:
         return
-    previous = read_record(root, f"runs/{record['plan_id']}/{retry_id}/output.json")
+    previous = read_record(root, f"runs/{record['plan_id']}/{retry_id}/run_details.json")
     if (previous["status"] != "failed"
             or canonical_data_path(previous["source_path"]) != canonical_data_path(record["source_path"])
             or effective_run_purpose(previous["purpose"]) != effective_run_purpose(record["purpose"])):
@@ -174,10 +175,10 @@ def create_collaboration_record(root, record):
         raise ValueError("A new C attempt must start running.")
     _check_retry(root, record)
     _source(root, record)
-    path = record_path(record)
+    path = run_details_path(record)
     directory = storage._run_record_file(root, path).parent
     directory.mkdir(parents=True, exist_ok=False)
-    storage._publish_new_json(directory / "output.json", storage._serialize_run_json(record))
+    run_files.publish(root, record, new=True)
     return path
 
 
@@ -186,7 +187,7 @@ def save_collaboration_record(root, record):
     # Full binding checks ran before creation. Fixed settings are compared to
     # the preceding record below; do not re-read every profile schema per chunk.
     validate_record(record, check_settings=False)
-    path = record_path(record)
+    path = run_details_path(record)
     previous = read_record(root, path, check_settings=False)
     storage._require_active_run(previous)
     mutable = {"status", "ended_at", "elapsed_seconds", "model_calls", "tool_log_path", "budget",
@@ -204,7 +205,7 @@ def save_collaboration_record(root, record):
     # A failed attempt can be finalized after source loss, never with an answer.
     if record["status"] == "succeeded":
         _check_record_evidence(root, path, record)
-    storage._replace_run_json(storage._run_record_file(root, path), storage._serialize_run_json(record))
+    run_files.publish(root, record)
     return path
 
 

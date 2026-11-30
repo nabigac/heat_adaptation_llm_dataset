@@ -13,18 +13,20 @@ import re
 
 from expert_templates import placeholder_locations
 from artifact_io import json_bytes, sha256_bytes, project_file, next_artifact_id
+import run_files
 import storage
 import validation
 
 
-REVIEW_FILES = ("reviewed_plan.json", "review_record.json", "review_draft.json", "source_run.json")
+REVIEW_INPUT_FILES = ("dataset_for_review.json", "review_setup.json", "inputs/run_details.json", "inputs/extracted_dataset.json")
+REVIEW_FILES = ("expert_reviewed_dataset.json", "completed_review_details.json", *("inputs/" + name for name in REVIEW_INPUT_FILES))
 SCHEMAS = Path(__file__).resolve().parents[1] / "schemas"
 STAGES = {"E": "extractor", "E+V": "verifier", "C": "collaboration"}
 PREFIXES = {"E": "run_extract", "E+V": "run_verify", "C": "run_collaboration"}
 ACTORS = {"E": {"extractor"}, "E+V": {"extractor", "verifier"},
           "C": {"worker_1", "worker_2", "coordinator"}}
 INSTRUCTIONS = [
-    "Edit plan_data and plan_issues only. Source, configuration, and review identity are fixed.",
+    "Edit plan_data and plan_issues only. Source, workflow, and review identity are fixed.",
     "Review scope is remaining open issues only; this is not a full audit of the output or omissions.",
     "Keep every original issue ID, origin, description, and type. Preserve model-resolved statuses and resolutions; those concerns are outside this review scope.",
     "For each open issue, check the PDF, edit the data as needed, then set issue_status to resolved, resolved_by to expert, and give a nonblank resolution explaining the decision.",
@@ -43,13 +45,13 @@ def review_directory(plan_id: str, review_id: str, *, completed: bool = False) -
     storage._require_run_identifier(plan_id)
     if not isinstance(review_id, str) or not re.fullmatch(r"review_0*[1-9][0-9]*", review_id):
         raise ValueError("Select a numbered review_NNNN ID.")
-    kind = "reviewed_plans" if completed else "review_drafts"
+    kind = "expert_reviewed_datasets" if completed else "datasets_for_review"
     return f"data/dataset_building/{kind}/{plan_id}/{review_id}"
 
 
 def _schema(data, name):
     references = tuple((f"urn:heat-adaptation:{uri}", SCHEMAS / f"{file}.schema.json") for uri, file in (
-        ("plan-data", "plan_data"), ("agent-response", "agent_response"), ("review-draft", "review_draft"),
+        ("plan-data", "plan_data"), ("agent-response", "agent_response"), ("dataset-for-review", "dataset_for_review"), ("review-setup", "review_setup"),
     ))
     return validation._validate_structure(data, SCHEMAS / f"{name}.schema.json", name,
         required_formats=("date", "date-time"), schema_references=references) + validation._nonfinite_json_numbers(data)
@@ -65,83 +67,91 @@ def _problem(location, message):
     return validation.ValidationProblem("reference", location, message)
 
 
-def _snapshot(root, plan_id, configuration, run_id):
-    if configuration not in STAGES:
-        raise ValueError("Select configuration E, E+V, or C.")
-    if not isinstance(run_id, str) or not re.fullmatch(rf"{PREFIXES[configuration]}_0*[1-9][0-9]*", run_id):
-        raise ValueError(f"Select a numbered {PREFIXES[configuration]}_NNNN run ID.")
-    relative = f"runs/{plan_id}/{run_id}/output.json"
+def _snapshot(root, plan_id, workflow, run_id):
+    if workflow not in STAGES:
+        raise ValueError("Select workflow E, E+V, or C.")
+    if not isinstance(run_id, str) or not re.fullmatch(rf"{PREFIXES[workflow]}_0*[1-9][0-9]*", run_id):
+        raise ValueError(f"Select a numbered {PREFIXES[workflow]}_NNNN run ID.")
+    relative = f"runs/{plan_id}/{run_id}/run_details.json"
     path = _review_file(root, relative)
     raw = path.read_bytes()
     record = storage.load_run_record(root, relative)
     if path.read_bytes() != raw:
         raise ValueError("Source run changed during review selection.")
-    if (record["plan_id"] != plan_id or record["stage"] != STAGES[configuration]
+    if (record["plan_id"] != plan_id or record["stage"] != STAGES[workflow]
             or record["status"] != "succeeded" or record["purpose"] != "dataset_building"):
-        raise ValueError("Review requires a validated, successful dataset_building run of the selected configuration.")
+        raise ValueError("Review requires a validated, successful dataset_building run of the selected workflow.")
     _, preparation, pages = storage.load_plan_preparation(root, plan_id, record["source_path"])
-    source = {"run_id": run_id, "record_path": relative, "record_sha256": sha256_bytes(raw),
+    source = {"run_id": run_id, "run_details_path": relative, "run_details_sha256": sha256_bytes(raw),
+              "extracted_dataset_path": run_files.dataset_path(record),
+              "extracted_dataset_sha256": run_files.identity(root, record)["extracted_dataset_sha256"],
               "preparation_path": record["source_path"],
               "fingerprint": storage.preparation_text_fingerprint(preparation, pages),
               "document_sha256": preparation["document_sha256"].lower(), "page_count": preparation["page_count"]}
     return record, raw, source
 
 
-def _select(root, plan_id, configuration, run_id):
-    if configuration not in STAGES:
-        raise ValueError("Select configuration E, E+V, or C.")
+def _select(root, plan_id, workflow, run_id):
+    if workflow not in STAGES:
+        raise ValueError("Select workflow E, E+V, or C.")
     storage._require_run_identifier(plan_id)
     if run_id is not None:
-        return _snapshot(root, plan_id, configuration, run_id)
+        return _snapshot(root, plan_id, workflow, run_id)
     parent = _review_file(root, f"runs/{plan_id}")
     candidates = []
     if parent.is_dir():
         for path in parent.iterdir():
-            match = re.fullmatch(rf"{PREFIXES[configuration]}_([0-9]+)", path.name)
+            match = re.fullmatch(rf"{PREFIXES[workflow]}_([0-9]+)", path.name)
             if match and int(match[1]) > 0:
                 candidates.append((int(match[1]), path.name))
     for _, candidate in sorted(candidates, reverse=True):
         try:
-            return _snapshot(root, plan_id, configuration, candidate)
+            return _snapshot(root, plan_id, workflow, candidate)
         except (OSError, ValueError):
             continue
-    raise ValueError("No validated, successful dataset_building run is eligible for this plan/configuration.")
+    raise ValueError("No validated, successful dataset_building run is eligible for this plan/workflow.")
 
 
 def _next_review(root: Path, plan_id: str) -> str:
     """Reserve numbers across both draft and completed-review locations."""
     directories = tuple(f"data/dataset_building/{kind}/{plan_id}"
-                        for kind in ("review_drafts", "reviewed_plans"))
+                        for kind in ("datasets_for_review", "expert_reviewed_datasets"))
     return next_artifact_id(root, directories, "review")
 
 
-def create_review_draft(project_root: Path | str, plan_id: str, *, configuration: str, run_id: str | None = None) -> str:
+def create_dataset_for_review(project_root: Path | str, plan_id: str, *, workflow: str, run_id: str | None = None) -> str:
     """Copy one exact eligible answer; default to its latest successful run.
 
     Configuration selection is explicit. A bad explicit ID never falls back;
     creating this form does not choose a workflow for the entire collection.
     """
     root = Path(project_root).resolve()
-    record, raw, source = _select(root, plan_id, configuration, run_id)
+    record, raw, source = _select(root, plan_id, workflow, run_id)
     source["selected_via"] = "explicit" if run_id is not None else "latest_successful"
     review_id = _next_review(root, plan_id)
     folder = review_directory(plan_id, review_id)
     draft = {"schema_version": 1, "plan_id": plan_id, "review_id": review_id,
-             "created_at": datetime.now(timezone.utc).isoformat(), "configuration": configuration,
+             "created_at": datetime.now(timezone.utc).isoformat(), "workflow": workflow,
              "review_scope": "open_issues_only", "source": source,
              "plan_data": deepcopy(record["plan_data"]), "plan_issues": deepcopy(record["plan_issues"]),
              "instructions": list(INSTRUCTIONS)}
-    _raise(_schema(draft, "review_draft"))
+    _raise(_schema(draft, "review_state"))
     # Resolve once, then recheck before allocating/publication. A newer run cannot
     # replace the selected answer during this operation.
-    if _snapshot(root, plan_id, configuration, record["run_id"])[1] != raw:
+    if _snapshot(root, plan_id, workflow, record["run_id"])[1] != raw:
         raise ValueError("Source run changed before draft publication.")
     destination = _review_file(root, folder)
     destination.mkdir(parents=True, exist_ok=False)
-    storage._publish_new_bytes(destination / "source_run.json", raw)
-    if _snapshot(root, plan_id, configuration, record["run_id"])[1] != raw:
+    (destination / "inputs").mkdir()
+    storage._publish_new_bytes(destination / "inputs/run_details.json", raw)
+    storage._publish_new_bytes(destination / "inputs/extracted_dataset.json",
+                               _review_file(root, source["extracted_dataset_path"]).read_bytes())
+    setup = {key: value for key, value in draft.items() if key not in run_files.DATA_FIELDS}
+    _raise(_schema(setup, "review_setup"))
+    storage._publish_new_bytes(destination / "review_setup.json", json_bytes(setup))
+    if _snapshot(root, plan_id, workflow, record["run_id"])[1] != raw:
         raise ValueError("Source run changed before draft publication.")
-    storage._publish_new_bytes(destination / "review_draft.json", json_bytes(draft))
+    storage._publish_new_bytes(destination / "dataset_for_review.json", json_bytes({key: draft[key] for key in run_files.DATA_FIELDS}))
     return folder
 
 
@@ -180,8 +190,8 @@ def _validate_issue_history(draft: dict, baseline: dict) -> tuple[list, tuple[st
             problems.append(_problem(location + ".issue_id", "Issue IDs must be unique."))
         current[identifier] = issue
         prior = original.get(identifier)
-        if issue["issue_origin"] not in ACTORS[draft["configuration"]] | {"expert"}:
-            problems.append(_problem(location + ".issue_origin", "Issue identity belongs to another configuration."))
+        if issue["issue_origin"] not in ACTORS[draft["workflow"]] | {"expert"}:
+            problems.append(_problem(location + ".issue_origin", "Issue identity belongs to another workflow."))
         if prior is not None:
             if any(issue.get(field) != prior.get(field) for field in ("issue_origin", "issue_description", "issue_type")):
                 problems.append(_problem(location, "Preserve the original issue's origin, description, and type."))
@@ -206,7 +216,7 @@ def _validate_issue_history(draft: dict, baseline: dict) -> tuple[list, tuple[st
 
 def _check_draft(draft: dict, baseline: dict, source: dict) -> tuple[list, tuple[str, ...]]:
     """Check fields first, then source, action records, and review decisions."""
-    problems = _schema(draft, "review_draft")
+    problems = _schema(draft, "review_state")
     if problems:
         return problems, ()
 
@@ -234,34 +244,49 @@ def _check_draft(draft: dict, baseline: dict, source: dict) -> tuple[list, tuple
     return problems, pending
 
 
-def _read_validated_draft(root: Path, folder: str, plan_id: str, review_id: str) -> tuple[dict, bytes, bytes, tuple[str, ...]]:
-    """Bind editable content to the exact source snapshot before using it."""
-    draft_file = _review_file(root, folder + "/review_draft.json")
-    raw = draft_file.read_bytes()
-    draft = validation._decode_json(raw.decode("utf-8"))
-    _raise(_schema(draft, "review_draft"))
+def read_review_state(root: Path, folder: str) -> dict:
+    """Join strictly separate editable data and generated review setup."""
+    data = validation._decode_json(_review_file(root, folder + "/dataset_for_review.json").read_text())
+    setup = validation._decode_json(_review_file(root, folder + "/review_setup.json").read_text())
+    _raise(_schema(data, "dataset_for_review"))
+    _raise(_schema(setup, "review_setup"))
+    return {**setup, **data}
+
+
+def _read_validated_draft(root: Path, folder: str, plan_id: str, review_id: str,
+                          *, completed: bool = False) -> tuple[dict, bytes, bytes, tuple[str, ...]]:
+    """Bind editable content and fixed setup to both exact source files."""
+    selected = folder + "/inputs" if completed else folder
+    draft_file = _review_file(root, selected + "/dataset_for_review.json")
+    setup_file = _review_file(root, selected + "/review_setup.json")
+    raw, setup_raw = draft_file.read_bytes(), setup_file.read_bytes()
+    draft = read_review_state(root, selected)
+    _raise(_schema(draft, "review_state"))
     if draft["plan_id"] != plan_id or draft["review_id"] != review_id:
         raise ValueError("Review identity must match its selected folder.")
-    baseline, source_raw, source = _snapshot(root, plan_id, draft["configuration"], draft["source"]["run_id"])
-    if _review_file(root, folder + "/source_run.json").read_bytes() != source_raw:
+    baseline, source_raw, source = _snapshot(root, plan_id, draft["workflow"], draft["source"]["run_id"])
+    if _review_file(root, selected + "/inputs/run_details.json").read_bytes() != source_raw:
         raise ValueError("Source run differs from the preserved review input.")
+    dataset_raw = _review_file(root, selected + "/inputs/extracted_dataset.json").read_bytes()
+    if dataset_raw != _review_file(root, source["extracted_dataset_path"]).read_bytes():
+        raise ValueError("Source extracted dataset differs from the preserved review input.")
     problems, pending = _check_draft(draft, baseline, source)
     _raise(problems)
-    if draft_file.read_bytes() != raw:
-        raise ValueError("Review draft changed during validation; save it and retry.")
+    if draft_file.read_bytes() != raw or setup_file.read_bytes() != setup_raw:
+        raise ValueError("Review files changed during validation; save them and retry.")
     return draft, raw, source_raw, pending
 
 
-def validate_review_draft(project_root: Path | str, plan_id: str, review_id: str) -> ReviewValidation:
+def validate_dataset_for_review(project_root: Path | str, plan_id: str, review_id: str) -> ReviewValidation:
     """Read-only checks; an otherwise valid draft may still have open issues."""
     root = Path(project_root).resolve()
     try:
         folder = review_directory(plan_id, review_id)
         draft, raw, _, pending = _read_validated_draft(root, folder, plan_id, review_id)
-        final = _review_file(root, review_directory(plan_id, review_id, completed=True) + "/review_record.json")
+        final = _review_file(root, review_directory(plan_id, review_id, completed=True) + "/completed_review_details.json")
         if final.exists():
-            record = load_reviewed_plan(root, plan_id, review_id)[1]
-            if record["draft_sha256"] != sha256_bytes(raw):
+            record = load_expert_reviewed_dataset(root, plan_id, review_id)[1]
+            if record["dataset_for_review_sha256"] != sha256_bytes(raw):
                 raise ValueError("This draft differs from its finalized review; create a new draft for further work.")
         return ReviewValidation(draft, [], pending)
     except (OSError, ValueError) as error:
@@ -277,13 +302,13 @@ def _issue_groups(draft):
 def _check_clean(data, page_count):
     # Empty type/evidence may be explained by an addressed source issue. Check
     # that relationship before stripping issues; the sidecar keeps the reason.
-    problems = _schema(data, "reviewed_plan")
+    problems = _schema(data, "expert_reviewed_dataset")
     if not problems:
         problems += validation._validate_plan_data_references(data, page_count=page_count, location="$")
     return problems
 
 
-def finalize_reviewed_plan(project_root: Path | str, plan_id: str, review_id: str) -> str:
+def finalize_reviewed_dataset(project_root: Path | str, plan_id: str, review_id: str) -> str:
     """Confirm issue review and save clean plan data plus immutable history.
 
     A completion record is published last. Interrupted saves may resume only
@@ -299,13 +324,15 @@ def finalize_reviewed_plan(project_root: Path | str, plan_id: str, review_id: st
     _raise(_check_clean(product, draft["source"]["page_count"]))
     target = review_directory(plan_id, review_id, completed=True)
     destination = _review_file(root, target)
-    marker = _review_file(root, target + "/review_record.json")
+    marker = _review_file(root, target + "/completed_review_details.json")
     if marker.exists():
         raise FileExistsError("This review is already finalized; create a new draft for further work.")
-    payloads = {"reviewed_plan.json": json_bytes(product), "review_draft.json": raw, "source_run.json": source_raw}
+    payloads = {"expert_reviewed_dataset.json": json_bytes(product),
+                **{"inputs/" + name: _review_file(root, folder + "/" + name).read_bytes()
+                   for name in REVIEW_INPUT_FILES}}
     # Resume only identical partial saves. Completed or differing work is never replaced.
     if destination.exists():
-        if not destination.is_dir() or any(p.name not in payloads for p in destination.iterdir()):
+        if not destination.is_dir() or any(p.relative_to(destination).as_posix() not in payloads for p in destination.rglob("*") if p.is_file()):
             raise FileExistsError("Finalization folder is occupied by unrelated files.")
         for name, expected in payloads.items():
             file = _review_file(root, target + "/" + name)
@@ -315,17 +342,21 @@ def finalize_reviewed_plan(project_root: Path | str, plan_id: str, review_id: st
     for name, expected in payloads.items():
         file = _review_file(root, target + "/" + name)
         if not file.exists():
+            file.parent.mkdir(parents=True, exist_ok=True)
             storage._publish_new_bytes(file, expected)
     expert, model = _issue_groups(draft)
     record = {"schema_version": 1, "plan_id": plan_id, "review_id": review_id,
-              "configuration": draft["configuration"], "review_scope": "open_issues_only",
+              "workflow": draft["workflow"], "review_scope": "open_issues_only",
               "finalized_at": datetime.now(timezone.utc).isoformat(),
-              "draft_path": folder + "/review_draft.json", "draft_sha256": sha256_bytes(raw),
-              "source": deepcopy(draft["source"]), "reviewed_plan_sha256": sha256_bytes(payloads["reviewed_plan.json"]),
+              "dataset_for_review_path": folder + "/dataset_for_review.json", "dataset_for_review_sha256": sha256_bytes(raw),
+              "review_setup_sha256": sha256_bytes(payloads["inputs/review_setup.json"]),
+              "source": deepcopy(draft["source"]), "expert_reviewed_dataset_sha256": sha256_bytes(payloads["expert_reviewed_dataset.json"]),
               "expert_addressed_issue_ids": expert, "model_resolved_issue_ids": model,
               "issues": deepcopy(draft["plan_issues"]["issues"])}
-    _raise(_schema(record, "review_record"))
-    if _read_validated_draft(root, folder, plan_id, review_id)[1:3] != (raw, source_raw):
+    _raise(_schema(record, "completed_review_details"))
+    if (_read_validated_draft(root, folder, plan_id, review_id)[1:3] != (raw, source_raw)
+            or any(_review_file(root, folder + "/" + name).read_bytes() != payloads["inputs/" + name]
+                   for name in REVIEW_INPUT_FILES)):
         raise ValueError("Review inputs changed before finalization; no completion record was published.")
     # Completion is the last publication step; incomplete folders cannot be used downstream.
     _check_completed(root, target, record, plan_id, review_id)
@@ -335,15 +366,16 @@ def finalize_reviewed_plan(project_root: Path | str, plan_id: str, review_id: st
 
 def _check_completed(root, folder, record, plan_id, review_id):
     """Use the same checks before publication and when assembling later data."""
-    _raise(_schema(record, "review_record"))
-    draft, raw, _, pending = _read_validated_draft(root, folder, plan_id, review_id)
-    product_raw = _review_file(root, folder + "/reviewed_plan.json").read_bytes()
+    _raise(_schema(record, "completed_review_details"))
+    draft, raw, _, pending = _read_validated_draft(root, folder, plan_id, review_id, completed=True)
+    product_raw = _review_file(root, folder + "/expert_reviewed_dataset.json").read_bytes()
     product = validation._decode_json(product_raw.decode("utf-8"))
     _raise(_check_clean(product, draft["source"]["page_count"]))
     expert, model = _issue_groups(draft)
-    expected = {"plan_id": plan_id, "review_id": review_id, "configuration": draft["configuration"],
-                "review_scope": "open_issues_only", "draft_path": review_directory(plan_id, review_id) + "/review_draft.json",
-                "draft_sha256": sha256_bytes(raw), "source": draft["source"], "reviewed_plan_sha256": sha256_bytes(product_raw),
+    expected = {"plan_id": plan_id, "review_id": review_id, "workflow": draft["workflow"],
+                "review_scope": "open_issues_only", "dataset_for_review_path": review_directory(plan_id, review_id) + "/dataset_for_review.json",
+                "dataset_for_review_sha256": sha256_bytes(raw),
+                "review_setup_sha256": sha256_bytes(_review_file(root, folder + "/inputs/review_setup.json").read_bytes()), "source": draft["source"], "expert_reviewed_dataset_sha256": sha256_bytes(product_raw),
                 "expert_addressed_issue_ids": expert, "model_resolved_issue_ids": model,
                 "issues": draft["plan_issues"]["issues"]}
     if pending or product != draft["plan_data"] or any(record[key] != value for key, value in expected.items()):
@@ -376,15 +408,18 @@ def load_completed_review(project_root: Path | str, plan_id: str, review_id: str
     canonical = review_directory(plan_id, review_id, completed=True)
     selected = canonical if folder is None else folder
     files = {name: _review_file(root, selected + "/" + name).read_bytes() for name in REVIEW_FILES}
-    record = validation._decode_json(files["review_record.json"].decode("utf-8"))
+    record = validation._decode_json(files["completed_review_details.json"].decode("utf-8"))
     data, record = _check_completed(root, selected, record, plan_id, review_id)
     if any(_review_file(root, selected + "/" + name).read_bytes() != raw for name, raw in files.items()):
         raise ValueError("Completed review changed while loading it.")
-    source_run = validation._decode_json(files["source_run.json"].decode("utf-8"))
+    source_details = validation._decode_json(files["inputs/inputs/run_details.json"].decode("utf-8"))
+    source_data = validation._decode_json(files["inputs/inputs/extracted_dataset.json"].decode("utf-8"))
+    source_run = {key: value for key, value in source_details.items() if key not in run_files.LINK_FIELDS}
+    source_run.update(source_data)
     return CompletedReviewSnapshot(data, record, source_run, files)
 
 
-def load_reviewed_plan(project_root: Path | str, plan_id: str, review_id: str) -> tuple[dict, dict]:
+def load_expert_reviewed_dataset(project_root: Path | str, plan_id: str, review_id: str) -> tuple[dict, dict]:
     """Load completed data/history independently of later original draft edits."""
     snapshot = load_completed_review(project_root, plan_id, review_id)
     return snapshot.data, snapshot.record

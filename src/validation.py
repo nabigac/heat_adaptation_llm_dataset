@@ -6,6 +6,7 @@ uses repair.py to create a separate candidate and report. Neither path establish
 source support, quotation fidelity, or completeness, fills fields, or normalizes IDs.
 """
 
+from functools import lru_cache
 import json
 import math
 import re
@@ -666,7 +667,7 @@ def validate_run_record(
             problems.append(ValidationProblem(
                 "reference", f"$.model_calls[{index}].truncated", "Reported output truncation requires a failed run status."
             ))
-    problems.extend(_validate_run_record_paths(data))
+    problems.extend(_validate_run_details_paths(data))
 
     if data["plan_data"] is not None and data["plan_issues"] is not None:
         # Complete outputs use the same checks as standalone model answers.
@@ -1071,7 +1072,7 @@ def _validate_project_relative_path(value: str, location: str) -> list[Validatio
     return []
 
 
-def _validate_run_record_paths(record: dict) -> list[ValidationProblem]:
+def _validate_run_details_paths(record: dict) -> list[ValidationProblem]:
     """Keep source links in the plan's preparation and artifacts in this run's folder."""
     problems = []
     for field in ("plan_id", "run_id", "input_run_id", "retry_of_run_id"):
@@ -1160,6 +1161,19 @@ def _validate_plan_data_references(
 
 
 # A leading underscore marks helpers intended for use inside this module.
+@lru_cache(maxsize=128)
+def _checked_schema(text: str) -> dict | bool:
+    """Reuse checked rules by exact content; never cache user data or file reads.
+
+    Run loading checks several related contracts repeatedly. Checking the same
+    schema's own syntax on every call is expensive. Reading its text each time
+    still detects edits/removal immediately, and different bytes get a new entry.
+    """
+    schema = _decode_json(text)
+    Draft202012Validator.check_schema(schema)
+    return schema
+
+
 def _validate_structure(
     data: object,
     schema_path: Path,
@@ -1172,8 +1186,7 @@ def _validate_structure(
     try:
         # An unreadable or malformed rule file must never result in silently
         # accepting unchecked data. Unicode decoding errors are ValueErrors too.
-        schema = _decode_json(schema_path.read_text(encoding="utf-8"))
-        Draft202012Validator.check_schema(schema)
+        schema = _checked_schema(schema_path.read_text(encoding="utf-8"))
     except (OSError, ValueError, SchemaError) as error:
         return [
             ValidationProblem(
@@ -1190,8 +1203,7 @@ def _validate_structure(
         # This small registry is a schema-name lookup, separate from plans.json.
         # Its resources are loaded from disk here; no remote retrieval is enabled.
         try:
-            referenced_schema = _decode_json(reference_path.read_text(encoding="utf-8"))
-            Draft202012Validator.check_schema(referenced_schema)
+            referenced_schema = _checked_schema(reference_path.read_text(encoding="utf-8"))
         except (OSError, ValueError, SchemaError) as error:
             return [ValidationProblem(
                 "other", str(reference_path), f"Cannot load referenced schema: {error}"

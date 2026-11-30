@@ -30,7 +30,7 @@ from legacy_records import canonical_data_path, effective_run_purpose
 class SavedCollaborationRun:
     """Return the last published status, even if execution or final saving failed."""
 
-    record_path: str
+    run_details_path: str
     record: dict
     execution: CollaborationResult | None
     persistence_error: str | None = None
@@ -197,7 +197,7 @@ async def run_collaboration(
     preparation, pages = _check_source(root, packet)
     if retry_of_run_id is not None:
         storage._require_run_identifier(retry_of_run_id)
-        previous = saved_storage.load_collaboration_record(root, f"runs/{plan_id}/{retry_of_run_id}/output.json")
+        previous = saved_storage.load_collaboration_record(root, f"runs/{plan_id}/{retry_of_run_id}/run_details.json")
         if (previous["status"] != "failed"
                 or canonical_data_path(previous["source_path"]) != canonical_data_path(source_path)
                 or effective_run_purpose(previous["purpose"]) != purpose):
@@ -243,7 +243,7 @@ async def run_collaboration(
         timeout = packet.profiles["coordinator"]["document_tools"]["tool_timeout_seconds"]
         async with AsyncExitStack() as cleanup:
             client = await agents._bounded_mcp_request(cleanup.enter_async_context(
-                agents._document_client(root, bridge, run_record_path=recorder.path)), timeout)
+                agents._document_client(root, bridge, run_details_path=recorder.path)), timeout)
             catalogue = await agents._bounded_mcp_request(client.list_tools(), timeout)
             if catalogue.next_cursor:
                 raise ValueError("Unexpected paginated document-tool catalogue.")

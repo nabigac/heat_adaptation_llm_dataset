@@ -113,14 +113,14 @@ def test_successful_run_saves_admission_estimates_separately_from_api_usage(proj
     assert report["extractor_charged_estimated_tokens"] == 0
     assert report == result.execution.request_budget.report()
     assert (folder / "responses/attempt_01/request_budget.json").exists()
-    assert saved.storage.load_run_record(project, result.record_path) == result.record
+    assert saved.storage.load_run_record(project, result.run_details_path) == result.record
 
 
 def test_verifier_debits_the_exact_archived_e_requests_without_rewriting_them(project, baseline, scripted):
-    original = verifier.saved_bytes((project / baseline.record_path).parent)
+    original = verifier.saved_bytes((project / baseline.run_details_path).parent)
     configure(project, verifier.PROFILE, max_model_requests=2, max_estimated_tokens=1000000)
     expected = 0
-    for path in (project / baseline.record_path).parent.glob("responses/attempt_*/token_budget.json"):
+    for path in (project / baseline.run_details_path).parent.glob("responses/attempt_*/token_budget.json"):
         report = json.loads(path.read_text())
         expected += report["estimated_input_tokens"] + report["max_output_tokens"]
     verifier.prepare_replies(scripted, verifier.answer(baseline.record))
@@ -129,7 +129,7 @@ def test_verifier_debits_the_exact_archived_e_requests_without_rewriting_them(pr
     report = json.loads((saved.folder(project, result) / "artifacts/request_budget.json").read_text())
     assert report["extractor_charged_estimated_tokens"] == expected > 0
     assert report["configuration_charged_estimated_tokens"] == expected + report["stage_charged_estimated_tokens"]
-    assert verifier.saved_bytes((project / baseline.record_path).parent) == original
+    assert verifier.saved_bytes((project / baseline.run_details_path).parent) == original
 
 
 def test_insufficient_linked_token_capacity_stops_before_allocating_v(project, baseline, scripted):
@@ -144,7 +144,7 @@ def test_insufficient_linked_token_capacity_stops_before_allocating_v(project, b
 @pytest.mark.parametrize("damage", ["missing", "malformed", "wrong_model", "wrong_output"])
 def test_unverifiable_e_request_estimates_block_v_before_allocation(project, baseline, scripted, damage):
     configure(project, verifier.PROFILE, max_estimated_tokens=1000000)
-    path = (project / baseline.record_path).parent / "responses/attempt_01/request.json"
+    path = (project / baseline.run_details_path).parent / "responses/attempt_01/request.json"
     if damage == "missing":
         path.unlink()
     elif damage == "malformed":

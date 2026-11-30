@@ -11,8 +11,8 @@ Technical reference for code, saved files, contracts, and remaining work. [READM
 | Preparation and E/V/C execution | Implemented; early runs completed on the two initial plans under earlier settings. |
 | References, assessments, metrics, summaries | Implemented for the comparison sample; real expert assessment pending. |
 | Latest guidance, C prompts, budgets | Checked offline; fresh live checks and quality assessment pending. |
-| Ten-plan study execution | All ten plans use E, E+V, and C under fixed final settings. Versions, first-successful selections, and all 30 outputs are checked manually. |
-| Dataset building | Execution, review drafts, finalization, assembly, and read-only completed-output validation implemented; real-plan pilot pending. |
+| Ten-plan study execution | All ten plans use E, E+V, and C under fixed final settings. Versions, first-successful selections, and all 30 extracted datasets are checked manually. |
+| Dataset building | Execution, review drafts, finalization, assembly, and read-only validation of completed datasets implemented; real-plan pilot pending. |
 
 ## 1. File directory
 
@@ -26,7 +26,7 @@ heat_adaptation_llm_dataset/
 ├── configs/profiles.json         # E/V and C agent routing, limits, prompts, shared tools
 ├── configs/collaboration.json    # C agent binding and shared limits
 ├── prompts/
-│   ├── shared_coding.md          # Activity grouping, inclusion, evidence, and issue rules
+│   ├── shared_coding.md          # Action grouping, inclusion, evidence, and issue rules
 │   ├── field_definitions.md      # Meaning of every answer field and missing value
 │   ├── extractor.md              # Extractor task and investigation instructions
 │   ├── verifier.md               # Approved verification task and issue continuity rules
@@ -47,33 +47,34 @@ heat_adaptation_llm_dataset/
 │   │   ├── assessments/<plan_id>/assessment_NNNN/
 │   │   │   ├── metadata.json   # Selected inputs, notes, and instructions
 │   │   │   ├── action_scores.csv
-│   │   │   ├── output_review.csv
+│   │   │   ├── extracted_action_review.csv
 │   │   │   ├── verifier_resolutions.csv
 │   │   │   └── metrics_NNNN/   # Results/CSV, exact assessment inputs, and code
 │   │   └── reports/summary_NNNN/ # JSON/CSV, selected results, and code
 │   └── dataset_building/
-│       ├── review_drafts/<plan_id>/review_NNNN/
-│       │   ├── review_draft.json # Editable plan data/issues; fixed source context
-│       │   └── source_run.json # Exact selected dataset-building run
-│       ├── reviewed_plans/<plan_id>/review_NNNN/
-│       │   ├── reviewed_plan.json # Clean metadata/actions, without issues
-│       │   ├── review_record.json # Completion, provenance, and issue history
-│       │   ├── review_draft.json # Exact reviewed draft
-│       │   └── source_run.json # Exact original selected run
+│       ├── datasets_for_review/<plan_id>/review_NNNN/
+│       │   ├── dataset_for_review.json # Editable plan data and issues
+│       │   ├── review_setup.json # Source selection, scope, and instructions
+│       │   └── inputs/         # Exact extracted_dataset.json and run_details.json
+│       ├── expert_reviewed_datasets/<plan_id>/review_NNNN/
+│       │   ├── expert_reviewed_dataset.json # Clean metadata/actions, without issues
+│       │   ├── completed_review_details.json # Completion, provenance, and issue history
+│       │   └── inputs/         # Reviewed data/setup and their original inputs/
 │       └── heat_action_datasets/dataset_NNNN/
 │           ├── heat_action_dataset.json # Clean combined plan data
-│           ├── dataset_contents.json # Completion, selections, workflow, and hashes
-│           ├── inputs/<plan_id>/<review_id>/ # Four exact completed-review files
+│           ├── dataset_build_details.json # Completion, selections, workflow, and hashes
+│           ├── inputs/<plan_id>/<review_id>/ # Six exact completed-review files
 │           └── artifacts/code/  # Assembly source, schemas, and dependency files
 ├── runs/<plan_id>/
 │   ├── run_extract_NNNN/         # Extractor attempts; same file layout as below
 │   ├── run_collaboration_NNNN/   # C attempts; see saved C execution
 │   └── run_verify_NNNN/          # Verifier attempts linked to an exact extractor input
-│       ├── output.json          # Status, settings, measurements, accepted answer
+│       ├── run_details.json    # Execution, source, status, and dataset fingerprint
+│       ├── extracted_dataset.json # Accepted plan data/issues; successful runs only
 │       ├── responses/           # Requests, responses, capacity reports, repaired candidate
 │       ├── artifacts/           # Input/code snapshots, budgets, MCP diagnostics, tools, OCR
 │       │   └── quotation_page_report.json # Citation repairs and remaining review flags
-│       ├── tool_log.json        # Ordered tool activity, when present
+│       ├── tool_log.json        # Ordered tool use, when present
 │       └── validation_report.json # Final-answer checks, when attempted
 ├── artifacts/huggingface_checks/ # Explicit compatibility diagnostics, outside study runs
 ├── artifacts/collaboration_checks/ # Coordinator checks with controlled workers; not study runs
@@ -98,11 +99,11 @@ Git tracks code, schemas, prompts, profiles, registry metadata, tests, and docum
 | Module | Owns |
 | --- | --- |
 | [src/cli.py](src/cli.py) | Arguments, command dispatch, operational feedback, and exit codes. |
-| [src/artifact_io.py](src/artifact_io.py) | Shared JSON encoding, exact-byte hashes, bounded artifact paths, next-version IDs, and assembly-code snapshots. Workflow modules own content checks. |
+| [src/artifact_io.py](src/artifact_io.py) | Shared JSON encoding, exact-byte hashes, bounded artifact paths, next-version IDs, and assembly-code snapshots. Application modules own content checks. |
 | [src/documents.py](src/documents.py) | Registration, collection-metadata updates, native text preparation, and selective OCR coordination. |
-| [src/expert_files.py](src/expert_files.py) | Independent reference creation, record editing, validation, and freezing against checked collection metadata and the original PDF, without model-output access. |
-| [src/dataset_assembly.py](src/dataset_assembly.py) | Explicit completed-review selections, common workflow checks, preserved combined datasets, and package validation. |
-| [src/plan_reviews.py](src/plan_reviews.py) | Dataset-building run selection, editable draft checks, issue continuity, reviewed-plan finalization, and completed snapshot loading. |
+| [src/expert_files.py](src/expert_files.py) | Independent reference creation, record editing, validation, and freezing against checked collection metadata and the original PDF, without access to extracted datasets or model replies. |
+| [src/dataset_assembly.py](src/dataset_assembly.py) | Explicit completed-review selections, common workflow checks, preserved heat adaptation action datasets, and package validation. |
+| [src/plan_reviews.py](src/plan_reviews.py) | Dataset-building run selection, editable draft checks, issue continuity, expert-reviewed dataset finalization, and completed snapshot loading. |
 | [src/expert_templates.py](src/expert_templates.py) | Guided blank actions/issues, field instructions, and unfinished-guidance detection. |
 | [src/assessments.py](src/assessments.py) | Compatible run selection, frozen-reference/source checks, exact input fingerprints, and prefilled review CSV creation. |
 | [src/assessment_validation.py](src/assessment_validation.py) | Read-only assessment input/CSV checks, parsed judgments, pending fields, and review status by workflow. |
@@ -143,23 +144,25 @@ Schemas define fields; Python adds relationship, source, and filesystem checks. 
 | [collaboration_config.schema.json](schemas/collaboration_config.schema.json) | Named C bindings and shared request, estimated-token, document-tool, and elapsed-time limits. |
 | [collaboration_task.schema.json](schemas/collaboration_task.schema.json) | Assignment identity, objective, page scope, expected findings, draft version, and selected prior task context. |
 | [collaboration_result.schema.json](schemas/collaboration_result.schema.json) | Worker/task identity, checked pages, findings, proposed changes, evidence, and uncertainty. |
-| [collaboration_response.schema.json](schemas/collaboration_response.schema.json) | Complete plan_data/plan_issues with C-only agent identities; reuses the existing plan data contract. |
-| [collaboration_run.schema.json](schemas/collaboration_run.schema.json) | C record and purpose, three profiles, shared settings/environment, per-agent model calls, budget, status, and accepted answer. |
+| [collaboration_response.schema.json](schemas/collaboration_response.schema.json) | C extracted dataset with plan_data/plan_issues and C-only agent identities; reuses the existing plan data contract. |
+| [collaboration_run.schema.json](schemas/collaboration_run.schema.json) | C record and purpose, three profiles, shared settings/environment, per-agent model calls, budget, status, and accepted extracted dataset. |
 | [plan_data.schema.json](schemas/plan_data.schema.json) | `plan_data.metadata`, `plan_data.actions`, evidence, categories, and missing values. |
-| [agent_response.schema.json](schemas/agent_response.schema.json) | Complete model answer: `plan_data` and `plan_issues`, including issue-status constraints. |
-| [curated_dataset.schema.json](schemas/curated_dataset.schema.json) | Curated E/V or C answers with workflow-specific issue identities and expert resolutions; mixed workflow identities are rejected. |
-| [review_draft.schema.json](schemas/review_draft.schema.json) | Editable answer/issues, review identity/scope, exact source selection, and instructions. Python adds continuity and completion checks. |
-| [review_record.schema.json](schemas/review_record.schema.json) | Completed review, issue decisions, source/draft/product fingerprints, and expert/model resolution groups. |
+| [agent_response.schema.json](schemas/agent_response.schema.json) | Complete extracted dataset: `plan_data` and `plan_issues`, including issue-status constraints. |
+| [curated_dataset.schema.json](schemas/curated_dataset.schema.json) | Curated E/V or C datasets with workflow-specific issue identities and expert resolutions; mixed workflow identities are rejected. |
+| [dataset_for_review.schema.json](schemas/dataset_for_review.schema.json) | Editable `plan_data` and `plan_issues` only. Python adds source continuity and completion checks. |
+| [review_setup.schema.json](schemas/review_setup.schema.json) | Generated review identity, source selection/fingerprints, scope, and instructions. |
+| [completed_review_details.schema.json](schemas/completed_review_details.schema.json) | Completed review, issue decisions, source/draft/product fingerprints, and expert/model resolution groups. |
 | [heat_action_dataset.schema.json](schemas/heat_action_dataset.schema.json) | Combined plan identities, metadata, and actions; no issue objects. |
-| [dataset_contents.schema.json](schemas/dataset_contents.schema.json) | Dataset identity, review selections/hashes, common workflow definition, counts, and assembly-code fingerprints. |
-| [reviewed_plan.schema.json](schemas/reviewed_plan.schema.json) | Clean metadata/actions using the shared plan-data contract; issue objects are excluded. |
-| [expert_reference.schema.json](schemas/expert_reference.schema.json) | One reference with shared plan-data fields and optional instructions, ID counters, and expert-origin issues. Python checks source links, IDs, issue links, page bounds, and unfinished guidance. |
+| [dataset_build_details.schema.json](schemas/dataset_build_details.schema.json) | Dataset identity, review selections/hashes, common workflow definition, counts, and assembly-code fingerprints. |
+| [expert_reviewed_dataset.schema.json](schemas/expert_reviewed_dataset.schema.json) | Expert-reviewed dataset using the shared plan-data contract; issue objects are excluded. |
+| [expert_reference.schema.json](schemas/expert_reference.schema.json) | One expert reference dataset with shared plan-data fields and optional instructions, ID counters, and expert-origin issues. Python checks source links, IDs, issue links, page bounds, and unfinished guidance. |
 | [expert_reference_freeze.schema.json](schemas/expert_reference_freeze.schema.json) | Exact reference/PDF fingerprints, source context, readiness confirmation, and UTC freeze time. |
 | [assessment_metadata.schema.json](schemas/assessment_metadata.schema.json) | Assessment identity, selected E/V/C records, frozen reference/source fingerprints, and editing instructions. |
 | [metrics_results.schema.json](schemas/metrics_results.schema.json) | Per-plan measures, counts/denominators, availability states, paired changes, review state, and input/code provenance. |
 | [metrics_summary.schema.json](schemas/metrics_summary.schema.json) | Selected package identities/fingerprints, aggregate measures, contributing/excluded plans, and report provenance. |
-| [run.schema.json](schemas/run.schema.json) | Saved wrapper, settings/environment, generation measurements, status, and accepted answer. |
-| [tool_log.schema.json](schemas/tool_log.schema.json), [validation_report.schema.json](schemas/validation_report.schema.json) | Tool activity and final-response errors/repairs. |
+| [run_details.schema.json](schemas/run_details.schema.json), [collaboration_run_details.schema.json](schemas/collaboration_run_details.schema.json) | On-disk execution details and exact extracted-dataset link/hash; no plan data or issue objects. |
+| [run.schema.json](schemas/run.schema.json), [review_state.schema.json](schemas/review_state.schema.json) | Internal joined run/review states used by validation; these are not additional saved datasets. |
+| [tool_log.schema.json](schemas/tool_log.schema.json), [validation_report.schema.json](schemas/validation_report.schema.json) | Tool use and final-response errors/repairs. |
 
 </details>
 
@@ -167,19 +170,19 @@ Dates use `YYYY-MM-DD`, timestamps UTC, durations seconds, and paths project-rel
 
 ## 2. Execution path and current scope
 
-`cli.main()` parses arguments and delegates through named handlers. Parser helpers group commands by workflow; application modules own validation and saving.
+`cli.main()` parses arguments and delegates through named handlers. Parser helpers group related commands; application modules own validation and saving.
 
-The guides use **agent workflow** for E/E+V/C and **configuration/settings** for models, prompts, tools, and budgets. The CLI flag `--configuration` and saved `configuration` workflow labels keep their existing names and E/E+V/C values.
+The guides use **agent workflow** for E/E+V/C and **configuration/settings** for models, prompts, tools, and budgets. The CLI flag `--workflow` and saved `workflow` labels use E/E+V/C. `workflow_definition` holds the full shared execution definition in combined-dataset details.
 
 | Commands | Application entry points |
 | --- | --- |
 | `add_plan`, `update_plan_data`, `prepare_plan` | `documents.register_document()`, `update_document_metadata()`, `prepare_document()` |
-| `run_extract_mode`, `run_verify_mode` | `agents.run_extractor()`, `run_verifier()` |
-| `run_collaboration_mode` | `collaboration_runner.run_collaboration()` |
+| `run_extraction_workflow`, `run_verification_workflow` | `agents.run_extractor()`, `run_verifier()` |
+| `run_collaboration_workflow` | `collaboration_runner.run_collaboration()` |
 | Reference create/edit/validate/freeze commands | Matching functions in `expert_files.py` |
 | `create_assessment`, `validate_assessment` | `assessments.create_assessment()`, `assessment_validation.validate_assessment()` |
-| `create_review_draft`, `validate_review_draft`, `finalize_reviewed_plan` | Matching functions in `plan_reviews.py` |
-| `validate_reviewed_plan` | `plan_reviews.load_reviewed_plan()` |
+| `create_dataset_for_review`, `validate_dataset_for_review`, `finalize_reviewed_dataset` | Matching functions in `plan_reviews.py` |
+| `validate_reviewed_dataset` | `plan_reviews.load_expert_reviewed_dataset()` |
 | `build_heat_action_dataset` | `dataset_assembly.build_heat_action_dataset()` |
 | `validate_heat_action_dataset` | `dataset_assembly.load_heat_action_dataset()` |
 | `calculate_metrics`, `summarize_metrics` | `metrics.calculate_metrics()`, `metric_summaries.summarize_metrics()` |
@@ -189,13 +192,13 @@ Model execution follows `CLI → saved runner → controller → Hugging Face AP
 
 ### Manual tracking for the final comparison
 
-All ten plans belong to one comparison sample. Refine on two first, extend execution to the other eight, and compare all ten under the final settings. Study runs use `purpose: comparison`; assessments, calculations, and summaries select only those outputs. Keep a manual log of the code/settings version, each preparation, selected E/V/C IDs, and prior exposure. V uses that log's E input.
+All ten plans belong to one comparison sample. Refine on two first, extend execution to the other eight, and compare all ten under the final settings. Study runs use `purpose: comparison`; assessments, calculations, and summaries select only those extracted datasets. Keep a manual log of the code/settings version, each preparation, selected E/V/C IDs, and prior exposure. V uses that log's E input.
 
-Select the first successful E, linked V, and independent C. Retry execution failures without changing settings. Any workflow change requires rerunning all three workflows on all ten plans. Check all 30 selected outputs against the intended versions before final assessment/reporting; preserve earlier selections as history.
+Select the first successful E, linked V, and independent C. Retry execution failures without changing settings. Any change to the study process requires rerunning all three agent workflows on all ten plans. Check all 30 selected extracted datasets against the intended versions before final assessment/reporting; preserve earlier selections as history.
 
 No study-round creation/freezing commands are planned. Existing records preserve source, code, prompts, settings, and links for manual checks. The implemented expert-reference freeze is separate.
 
-E/V/C runners default to comparison; explicit `--purpose dataset_building` permits either plan set. Comparison execution requires sample membership. V input and retry links must retain the run's effective purpose. `require_run_purpose()` restricts new writes; `effective_run_purpose()` recognizes retired labels only when reading. Eligible archived comparison outputs remain usable for comparison verification/assessment. Dataset-building runs stay outside comparison assessments. Latest defaults support review; final assessment uses the manual log's three IDs. Assessments have no purpose argument/metadata field; labels do not certify final settings or inclusion.
+E/V/C runners default to comparison; explicit `--purpose dataset_building` permits either plan set. Comparison execution requires sample membership. V input and retry links must retain the run's effective purpose. `require_run_purpose()` restricts new writes; `effective_run_purpose()` recognizes retired labels only when reading. Eligible archived comparison datasets remain usable for comparison verification/assessment. Dataset-building runs stay outside comparison assessments. Latest defaults support review; final assessment uses the manual log's three IDs. Assessments have no purpose argument/metadata field; labels do not certify final settings or inclusion.
 
 ## 3. Document collection and preparation
 
@@ -249,7 +252,7 @@ Configured limits for future runs are shown below; saved runs retain their origi
 | Selectable profile | `inkling2_small_hf_extractor` | E profile plus `deepseek_v4_1_flash_1017_hf_verifier` | `glm5_3_flash_hf_collaboration` |
 | Models | Inkling 2 Small | Inkling 2 Small → DeepSeek V4.1 Flash 1017 | GLM-5.3-Flash coordinates Inkling and DeepSeek as flexible workers |
 | Service / fixed host | Hugging Face / DeepInfra | Same | Same |
-| Starting input | Whole prepared plan | Exact saved E answer and its whole prepared plan | Same prepared plan, independently of E/V outputs and expert references |
+| Starting input | Whole prepared plan | Exact saved E dataset and its whole prepared plan | Same prepared plan, independently of E/V datasets and expert reference datasets |
 | Role prompts in `prompts/` | `extractor.md` | E prompt, then `verifier.md` | `coordinator.md`; both workers use `worker.md` |
 | Context per request, input + output | 1,048,576 tokens | Same | Same |
 | Output per request, including reasoning | 131,072 tokens | Same | Same |
@@ -270,7 +273,7 @@ Configured limits for future runs are shown below; saved runs retain their origi
 
 The endpoint is `https://router.huggingface.co/v1`; routing appends `:deepinfra`. Model IDs are `thinkingmachines/Inkling-2-Small`, `deepseek-ai/DeepSeek-V4.1-Flash-1017`, and `zai-org/GLM-5.3-Flash`. Profiles load `shared_coding.md` and `field_definitions.md` before their role prompt.
 
-Null sampling controls leave provider defaults unspecified, without establishing determinism or identical sampling across models. Current settings need fresh live checks; experts establish output quality.
+Null sampling controls leave provider defaults unspecified, without establishing determinism or identical sampling across models. Current settings need fresh live checks; experts establish extracted dataset quality.
 
 ### Workflow time allowance
 
@@ -399,11 +402,13 @@ Processing order: `JSON/format repair → source checks → citation correction 
 - Correct only a single-page citation whose readable cited page does not match and whose full quotation matches exactly one other page. Do not rewrite quotations or change ambiguous/unreadable/multi-page citations; no offset is inferred.
 - Revalidate a separate candidate. Keep `quotation_page_number` repairs in `validation_report.json` and version 2 `artifacts/quotation_page_report.json` with source fingerprint, summaries, repairs, and remaining findings.
 
-No new OCR/model requests are made and no issue statuses change. Location matches establish neither support nor adequacy. Flags alone do not fail execution; invalid candidates or evidence-saving failures do. Earlier records remain unchanged; use selected E exactly as saved. Final comparison outputs must share the processing policy.
+No new OCR/model requests are made and no issue statuses change. Location matches establish neither support nor adequacy. Flags alone do not fail execution; invalid candidates or evidence-saving failures do. Earlier records remain unchanged; use selected E exactly as saved. Final comparison datasets must share the processing policy.
 
 ### Saved run
 
-`output.json` follows [run.schema.json](schemas/run.schema.json): identity, stage/purpose, source, retry/input links, UTC timing, duration, settings/environment, generation measurements, logs, status/error, and answer. Only success retains accepted output; unknown measurements stay null.
+`run_details.json` follows [run_details.schema.json](schemas/run_details.schema.json): identity, stage/purpose, source, retry/input links, UTC timing, settings/environment, measurements, logs, status/error, and the accepted dataset path/hash. `extracted_dataset.json` contains only `plan_data` and `plan_issues`. Failed/running attempts have null dataset links. Publish accepted data first and final details last; an interrupted save cannot claim success before its dataset exists. Unknown measurements stay null.
+
+`run_files.py` joins the checked files for in-memory execution/validation. V inputs preserve separate E details/data snapshots and both hashes. Active readers accept only the new filenames/fields. Schema syntax checks are reused by exact rule content; files are reread so edits or deletion remain visible. The one-time `scripts/migrate_dataset_naming.py` stages and checks historical conversions, retaining originals and an audit under `artifacts/migrations/`; archived requests/replies/code remain unchanged.
 
 Each invocation/retry receives a new ID. `--retry-of-run-id` links without resuming/overwriting and requires the same purpose; V's `input_run_id` fixes E, whose purpose must match. Saved-run loading rechecks linked purposes. Local answer IDs persist through verification/curation. Experts assess the semantic justification for splits, merges, and explanations.
 
@@ -417,7 +422,7 @@ E/V/C chronology checks use `validation.parse_utc_timestamp()` after schema vali
 | Evidence | Location within the run |
 | --- | --- |
 | Frozen input and tool catalogue | `artifacts/extractor_input.json` for E or `artifacts/verifier_input.json` for V; `artifacts/mcp_catalogue.json` |
-| Application code, schemas, setup files, SHA-256 manifest | `artifacts/code/`, `artifacts/code_fingerprints.json` |
+| Application code, schemas, setup files, SHA-256 fingerprint map | `artifacts/code/`, `artifacts/code_fingerprints.json` |
 | Environment notes | `artifacts/environment/observations.json` |
 | Time ceiling, protected final window, linked E duration, remaining investigation/stage time | `artifacts/time_budget.json` for timed E/V runs |
 | Observed investigation-to-final transition and reason | `artifacts/final_handoff.json` for E/V with a protected window |
@@ -425,7 +430,7 @@ E/V/C chronology checks use `validation.parse_utc_timestamp()` after schema vali
 | Exact request, capacity reports, headers, received chunks, result summary | `responses/attempt_NN/` |
 | Decoded HTTP body and exact assistant text | `responses/response_NN.json`, `responses/response_NN.txt`, when available |
 | Normalized assistant message | `responses/attempt_NN/assistant_message.json` |
-| Pending/completed tool activity | `artifacts/tool_requests/`, `tool_log.json` |
+| Pending/completed tool use | `artifacts/tool_requests/`, `tool_log.json` |
 | Fresh OCR request, PNG, text, report with hashes/settings/times/errors | `artifacts/ocr/request_NNNN/` |
 | Full conversation and subprocess stderr | `artifacts/conversation.json`, `artifacts/mcp_stderr.log` |
 | Validation and separate repaired candidate | `validation_report.json`, `responses/repaired_final.txt` when changed |
@@ -435,13 +440,13 @@ E/V/C chronology checks use `validation.parse_utc_timestamp()` after schema vali
 
 Strict loading checks paths, PDF/preparation, frozen input/source fingerprint, and links. V's preserved E object/byte fingerprint must match. Completed records/artifacts cannot be overwritten; active records/logs grow atomically without changing settings or known observations. Use one writer at a time.
 
-Successful E/V/C finalization and loading share `storage._check_accepted_candidate()` and `_check_archived_code()`. Accepted `plan_data`/`plan_issues` must equal the validation report's repaired candidate, or raw final answer when no repair exists. Check the files listed in the startup SHA-256 manifest against their archived bytes, independently of today's code. Missing, malformed, or inconsistent evidence blocks success/loading; failed attempts retain incomplete evidence. These checks neither rewrite historical files nor establish source support.
+Successful E/V/C finalization and loading share `storage._check_accepted_candidate()` and `_check_archived_code()`. Accepted `plan_data`/`plan_issues` must equal the validation report's repaired candidate, or raw final answer when no repair exists. Check the files listed in the startup SHA-256 fingerprint map against their archived bytes, independently of today's code. Missing, malformed, or inconsistent evidence blocks success/loading; failed attempts retain incomplete evidence. These checks neither rewrite historical files nor establish source support.
 
 Client versions and Git state are observed, including dirty code snapshots. Undisclosed remote revisions, runtime, quantization, hardware, and loaded state stay null.
 
 Checkpoint failure stops work and attempts failed publication. Abrupt termination/saving failure can leave `running`, partial evidence, and null end/duration. Confirm process termination before manual recovery. CLI codes: 0 saved success, 1 failure, 2 invalid arguments, 130 cancellation.
 
-All attempts expose operational feedback, including counts, repairs, diagnostics, and errors, while preserving full disk evidence. No plan label or terminal display certifies independence; record prior exposure and complete references before viewing outputs where possible.
+All attempts expose operational feedback, including counts, repairs, diagnostics, and errors, while preserving full disk evidence. No plan label or terminal display certifies independence; record prior exposure and complete expert reference datasets before viewing extracted datasets where possible.
 
 ### Validation and permitted repair
 
@@ -507,11 +512,12 @@ The wrapper snapshots inputs/code/environment, owns MCP, and checkpoints request
 
 | Saved path within the C folder | Contents |
 | --- | --- |
-| `output.json` | Active/final status, fixed source/settings, actor/task/phase for each model attempt, observed usage, budget, stopping reason, and accepted answer only on success. |
+| `run_details.json` | Active/final status, fixed source/settings, actor/task/phase for each model attempt, observed usage, budget, stopping reason, and accepted-dataset path/hash only on success. |
+| `extracted_dataset.json` | Accepted `plan_data`/`plan_issues`, checked against the preserved final candidate. |
 | `responses/attempt_NNNN/` | Exact request, capacity estimate, HTTP status, immutable received chunks, raw response, and decoded answer text when available. |
 | `artifacts/collaboration_input.json`, `artifacts/code/`, `artifacts/code_fingerprints.json` | Complete startup source/settings and implementation evidence. |
 | `artifacts/events/`, `artifacts/controller_result.json` | Incremental events and final controller outcome, tasks, draft versions, and budget. |
-| `artifacts/tool_requests/`, `artifacts/tool_results/`, `tool_log.json` | Document activity with agent identity; each request/result is immutable, and the active aggregate log is append-only. |
+| `artifacts/tool_requests/`, `artifacts/tool_results/`, `tool_log.json` | Document-tool use with agent identity; each request/result is immutable, and the active aggregate log is append-only. |
 | `artifacts/mcp_catalogue.json`, `artifacts/mcp_stderr.log`, OCR files | Available document tools, subprocess diagnostics, and fresh source readings when requested. |
 | `validation_report.json`, `artifacts/quotation_page_report.json` | Strict C final validation, conservative citation corrections, and remaining review flags. A corrected candidate is preserved separately in `responses/page_corrected_final.json`. |
 
@@ -530,7 +536,7 @@ Charge submitted requests their prepared UTF-8 estimate plus output allowance. S
 <details>
 <summary>Controlled-worker command, limits, and saved evidence</summary>
 
-`uv run --locked python -m collaboration_check` uses GLM with controlled workers on a fictional two-page source. Check batched delegation, a wrong fountain count corrected by a worker, an unresolved budget conflict, both contributions, complete output, faithful quotations/pages, and unchanged code.
+`uv run --locked python -m collaboration_check` uses GLM with controlled workers on a fictional two-page source. Check batched delegation, a wrong fountain count corrected by a worker, an unresolved budget conflict, both contributions, a complete extracted dataset, faithful quotations/pages, and unchanged code.
 
 | Allowance | Diagnostic limit |
 | --- | --- |
@@ -550,17 +556,17 @@ This tests interfaces, not live worker or full-plan quality. Historical outcomes
 
 ## 6. Expert review and dataset assembly
 
-One PDF-coded reference serves all three workflows. Reference, assessment, and review records capture no names or study IDs.
+One PDF-coded expert reference dataset serves all three workflows. Reference, assessment, and review records capture no names or study IDs.
 
-### Expert reference creation — implemented
+### Expert reference dataset creation — implemented
 
 `create_expert_reference <plan_id>` requires a registered PDF; no preparation, model runs, or API access.
 
-Copy checked title/URL/access date; other metadata starts null/empty except `English`. New forms contain instructions, `action_0001`, `issue_0001`, `TODO:` guidance, `unspecified` status, empty type/evidence, an open expert issue, and counters at 1. No model output is read.
+Copy checked title/URL/access date; other metadata starts null/empty except `English`. New forms contain instructions, `action_0001`, `issue_0001`, `TODO:` guidance, `unspecified` status, empty type/evidence, an open expert issue, and counters at 1. No extracted dataset or model reply is read.
 
 `storage.save_new_expert_reference()` publishes canonical UTF-8 bytes, refusing occupied/redirected destinations and preserving existing files.
 
-### Expert reference editing — implemented
+### Expert reference dataset editing — implemented
 
 `edit_expert_reference --plan-id <plan_id>` requires one operation:
 
@@ -573,7 +579,7 @@ Action removal is blocked by issue links. Counters never decrease; retain them w
 
 Editing checks PDF/collection, draft structure, IDs/links, and pages. `allow_templates=True` permits unfinished guidance only during editing. Compare original bytes before atomic replacement and reject intervening edits. Missing/malformed forms are not recreated; frozen forms reject edits. Use one writer; this is not a multi-writer lock.
 
-### Expert reference validation — implemented
+### Expert reference dataset validation — implemented
 
 `validate_expert_reference <plan_id>` needs only the reference, registration, and original PDF. Verify bytes/checksum and count physical pages with strict pypdf. Reject unreadable, encrypted, empty, missing, or changed originals. A two-page spread is one physical page.
 
@@ -581,7 +587,7 @@ Strict JSON/source/field checks reject symlinks, duplicate IDs, invalid links/pa
 
 Validation performs no repairs and establishes no scientific completeness. Empty action lists can pass; experts assess grouping, support, quotations, and completeness.
 
-### Expert reference freezing — implemented
+### Expert reference dataset freezing — implemented
 
 `freeze_expert_reference <plan_id>` validates and publishes `reference_freeze.json` once. Record exact reference/PDF hashes, source/pages, UTC time, and readiness confirmation; recheck bytes before publication.
 
@@ -591,7 +597,7 @@ References use `data/comparison/expert_references/`. `migrate_data_layout` moves
 
 ### Assessment creation — implemented
 
-`create_assessment <plan_id>` requires a frozen reference and compatible successful comparison E/V/C. Flags select `--extractor-run-id`, `--verifier-run-id`, `--collaboration-run-id`, `--notes`, and `--project-root`.
+`create_assessment <plan_id>` requires a frozen expert reference dataset and compatible extracted datasets from successful comparison E/V/C runs. Flags select `--extractor-run-id`, `--verifier-run-id`, `--collaboration-run-id`, `--notes`, and `--project-root`.
 
 Defaults select highest-numbered eligible comparison E, latest linked V, and latest same-preparation C, skipping dataset-building runs. Explicit V alone supplies E. Known archived comparison labels remain eligible. Mismatches fail without fallback; latest E without V also fails. Number order defines recency. For final assessment, supply all three IDs from the manual log. Final settings, first-successful selection, and sample completeness remain manual checks.
 
@@ -600,8 +606,8 @@ Strict loaders check source/reference identities and exact record hashes. Create
 | File | Copied context | Manual fields |
 | --- | --- | --- |
 | `metadata.json` | Input IDs/paths/fingerprints, notes, and instructions | Generated from command choices; no hand-edited judgments. |
-| `action_scores.csv` | One reference activity per E/V/C output, description, and evidence | Matching output ID lists, 0/0.5/1 score, and reason. |
-| `output_review.csv` | One candidate group per output record, IDs, description, and evidence | Confirm/regroup activities; enter support, evidence adequacy, and reasons. |
+| `action_scores.csv` | One reference action per E/V/C dataset, description, and evidence | Matching extracted record ID lists, 0/0.5/1 score, and reason. |
+| `extracted_action_review.csv` | One candidate group per extracted record, IDs, description, and evidence | Confirm/regroup actions; enter support, evidence adequacy, and reasons. |
 | `verifier_resolutions.csv` | Initially open E issues that V marks resolved by verifier, with descriptions and claimed resolution | Confirmation and reason. |
 
 ID lists are JSON arrays in CSV cells. Confirm groups by combining splits/duplicates or separating bundles. Judgments begin blank; matching/scoring is never inferred. No eligible V claims yields a header-only table. Creation makes no model/OCR calls.
@@ -612,10 +618,10 @@ ID lists are JSON arrays in CSV cells. Confirm groups by combining splits/duplic
 
 | Table | Checks |
 | --- | --- |
-| Reference scores | Exactly one row per reference activity/workflow; copied context intact; known output IDs; 0/0.5/1 only; omission `[]` requires zero. |
-| Output review | Unique group IDs per workflow; nonempty known record lists; original linked evidence; full coverage before completion. One group may combine records, and several groups may link a bundle. |
+| Reference scores | Exactly one row per reference action/workflow; copied context intact; known extracted record IDs; 0/0.5/1 only; omission `[]` requires zero. |
+| Extracted dataset review | Unique group IDs per workflow; nonempty known record lists; original linked evidence; full coverage before completion. One group may combine records, and several groups may link a bundle. |
 | V resolutions | Exactly eligible claims, with copied context intact. |
-| Consistency | Unsupported activities cannot have adequate evidence; explanations are required for completion. |
+| Consistency | Unsupported actions cannot have adequate evidence; explanations are required for completion. |
 
 Blank fields, uncovered records, and `undetermined` stay pending. Valid partial review returns 0; invalid data returns 1. `--require-complete` also rejects pending review. Readiness is per table/workflow, without establishing scientific correctness or full-sample completeness.
 
@@ -623,9 +629,9 @@ The API returns parsed judgments and four file hashes, withholding usable data o
 
 ### Manual expert assessment — pending
 
-1. Code the PDF reference before viewing outputs where possible; record exposure, validate, and freeze.
-2. Select compatible E/V/C, create the assessment, and match reference activities by meaning.
-3. Enter scores/reasons and support/evidence judgments. Check the PDF before calling an activity outside the reference unsupported.
+1. Code the expert reference dataset from the PDF before viewing extracted datasets where possible; record exposure, validate, and freeze.
+2. Select compatible E/V/C, create the assessment, and match reference actions by meaning.
+3. Enter scores/reasons and support/evidence judgments. Check the PDF before calling an action outside the reference unsupported.
 4. Confirm every concern in eligible V fixes; note independent C issues/disagreements.
 5. Validate, settle review, and calculate. Check all ten final run selections; retain earlier judgments.
 
@@ -633,7 +639,7 @@ The API returns parsed judgments and four file hashes, withholding usable data o
 
 A fictional plan reports 100 trees planted in North Ward in 2025 and 200 planned for South Ward in 2027. The reference has one tree-planting action, type `nature-based`, retaining both phases and their associated details. Overall status is `unspecified` because no overall status is given.
 
-| Score | Example output |
+| Score | Example extracted record |
 | --- | --- |
 | 1 | Both phases, wards, quantities, dates, and statuses are correct; unstated fields use the defined missing values. |
 | 0.5 | North Ward is correct but South Ward is omitted, or all 300 trees are described as already planted. |
@@ -645,16 +651,16 @@ A fictional plan reports 100 trees planted in North Ward in 2025 and 200 planned
 
 | Measure | Calculation |
 | --- | --- |
-| Action score | Reference scores / reference activities × 100; retain distribution. |
-| Unsupported activities | Count with total reviewed output activities. |
-| Adequate evidence | Adequate output activities / reviewed activities × 100. |
+| Action score | Reference scores / reference actions × 100; retain distribution. |
+| Unsupported actions | Count with total reviewed extracted actions. |
+| Adequate evidence | Extracted actions with adequate evidence / reviewed actions × 100. |
 | Issues | Open counts for all; confirmed/claimed eligible V fixes for E+V only. |
 | Runtime/tokens | Selected successful E; E plus V; C wall time and each coordinator/worker call once. |
 | Paired changes | E+V minus E and C minus E+V; percentages use percentage points. |
 
 Preserve provider input/output components. Missing required observations invalidate their totals; an empty call list cannot establish zero usage. C duration is counted once without parallel-duration or budget-usage duplication. OCR adds time, not LLM tokens.
 
-Each measure records value/status/reason/unit/numerator/denominator. States: `available`, `pending`, `unavailable`, `not_applicable`. Scores require settled matches/scores/reasons; group totals require coverage/support, and evidence requires adequacy. Zero-denominator percentages/no eligible V claims are not applicable with zero counts retained. Zero unsupported activities remains a valid count.
+Each measure records value/status/reason/unit/numerator/denominator. States: `available`, `pending`, `unavailable`, `not_applicable`. Scores require settled matches/scores/reasons; group totals require coverage/support, and evidence requires adequacy. Zero-denominator percentages/no eligible V claims are not applicable with zero counts retained. Zero unsupported actions remains a valid count.
 
 Each call writes a new `metrics_NNNN/` with JSON results, long-form CSV, four exact input copies, and code/schema/dependency snapshots. Retain hashes and full numeric precision; recheck inputs/code; publish `results.json` last. Reserve interrupted numbers and preserve partial evidence.
 
@@ -668,7 +674,7 @@ Metrics use comparison and preserve exact assessment metadata/review files. Per-
 
 | Aggregate | Rule |
 | --- | --- |
-| Percentages | Equal-weight mean of available per-plan percentages; activity denominators stay in per-plan rows. |
+| Percentages | Equal-weight mean of available per-plan percentages; action denominators stay in per-plan rows. |
 | Paired changes | Mean of eligible within-plan changes for each contrast/measure. |
 | Counts/resources | Labelled totals by workflow over available plans, with applicable denominators. |
 | V confirmations | Sum confirmed/claimed counts over the same eligible plans; no-claim plans contribute known zeros. |
@@ -683,53 +689,53 @@ Review uses separate draft, completion-record, and clean-plan contracts. `valida
 
 After choosing a workflow, rerun original comparison plans and later expansion plans with `--purpose dataset_building`. Saved runs stay under `runs/<plan_id>/`; drafts/completed reviews use `data/dataset_building/`.
 
-`create_review_draft <plan_id> --configuration {E,E+V,C} [--run-id <ID>]` copies one validated successful dataset-building answer of the selected workflow. Omitted IDs select the highest-numbered eligible run; invalid explicit IDs fail without fallback. E+V checks its linked E. Record the collection workflow and settings/code version manually; draft creation does not impose a collection-wide choice.
+`create_dataset_for_review <plan_id> --workflow {E,E+V,C} [--run-id <ID>]` copies one validated extracted dataset from a successful dataset-building run of the selected workflow. Omitted IDs select the highest-numbered eligible run; invalid explicit IDs fail without fallback. E+V checks its linked E. Record the collection workflow and settings/code version manually; draft creation does not impose a collection-wide choice.
 
-Each new `review_NNNN/` contains `review_draft.json` and the exact `source_run.json`. IDs are reserved across draft/completed roots, including interrupted folders. Source metadata/fingerprints and original issues are checked against the saved run; no model/OCR calls or factual judgments run.
+Each new `review_NNNN/` contains editable `dataset_for_review.json`, generated `review_setup.json`, and exact `extracted_dataset.json`/`run_details.json` copies under `inputs/`. IDs are reserved across draft/completed roots, including interrupted folders. Source metadata/fingerprints and original issues are checked against the saved run; no model/OCR calls or factual judgments run.
 
-`validate_review_draft <plan_id> --review-id <ID>` checks schema/JSON, fixed source, action fields/pages, issue history, missing type/evidence explanations, and unfinished guidance. `_check_draft()` separates those phases; `_validate_issue_history()` retains every original issue's ID/origin/description/type. Open issues require expert resolutions; model-resolved decisions stay unchanged. Additional issues use expert origin. Links may change after merges/removals, and several original concerns may link to one surviving action. Validation is read-only; valid drafts can remain pending, while `--require-complete` requires no open issues.
+`validate_dataset_for_review <plan_id> --review-id <ID>` checks schema/JSON, fixed source, action fields/pages, issue history, missing type/evidence explanations, and unfinished guidance. `_check_draft()` separates those phases; `_validate_issue_history()` retains every original issue's ID/origin/description/type. Open issues require expert resolutions; model-resolved decisions stay unchanged. Additional issues use expert origin. Links may change after merges/removals, and several original concerns may link to one surviving action. Validation is read-only; valid drafts can remain pending, while `--require-complete` requires no open issues.
 
-`finalize_reviewed_plan <plan_id> --review-id <ID>` requires every issue addressed and records `review_scope: open_issues_only`. It validates the complete draft before stripping issues, then saves clean `reviewed_plan.json`, exact draft/run copies, and a separate `review_record.json`. The record identifies expert-addressed and model-resolved issues, source/draft/product fingerprints, and completion time; it captures no names. Empty type/evidence may retain a documented source limitation in that sidecar. This does not establish a full audit of source support or omissions.
+`finalize_reviewed_dataset <plan_id> --review-id <ID>` requires every issue addressed and records `review_scope: open_issues_only`. It validates the complete draft before stripping issues, then saves the expert-reviewed dataset as `expert_reviewed_dataset.json`, the exact reviewed data/setup and their source inputs under `inputs/`, and separate `completed_review_details.json`. The record identifies expert-addressed and model-resolved issues, source/draft/product fingerprints, and completion time; it captures no names. Empty type/evidence may retain a documented source limitation in that sidecar. This does not establish a full audit of source support or omissions.
 
-Use one writer during creation/finalization. Publish the completion record last after rechecking inputs and saved files. Preserve completed outputs; further work starts a new draft. Interrupted finalization resumes only when existing files match the same reviewed bytes. A folder without its completion record is ineligible for assembly.
+Use one writer during creation/finalization. Publish the completion record last after rechecking inputs and saved files. Preserve expert-reviewed datasets and their review records; further work starts a new draft. Interrupted finalization resumes only when existing files match the same reviewed bytes. A folder without its completion record is ineligible for assembly.
 
-`load_completed_review()` checks the four-file snapshot and rereads bytes to detect intervening edits. It returns parsed data/history/source and exact checked bytes for live reviews or archived dataset inputs. `load_reviewed_plan()` exposes data/history through that shared loader. Both are independent of later original-draft edits; original source runs/evidence remain required.
+`load_completed_review()` checks the six-file snapshot and rereads bytes to detect intervening edits. It returns parsed data/history/source and exact checked bytes for live reviews or archived dataset inputs. `load_expert_reviewed_dataset()` exposes data/history through that shared loader. Both are independent of later original-draft edits; original source runs/evidence remain required.
 
-`validate_reviewed_plan <plan_id> --review-id <ID>` exposes the completed-plan loader through the CLI. It reports pass/failure, selected workflow, action count, and scope without modifying files or creating a version. These checks already run during finalization and assembly.
+`validate_reviewed_dataset <plan_id> --review-id <ID>` exposes the expert-reviewed dataset loader through the CLI. It reports pass/failure, selected workflow, action count, and scope without modifying files or creating a version. These checks already run during finalization and assembly.
 
-### Combined action datasets — implemented
+### Heat adaptation action dataset assembly — implemented
 
-`build_heat_action_dataset --review <completed_review_folder>` accepts project-relative folders or their `reviewed_plan.json`; repeat once per plan. Require explicit completed review versions, with no latest default. Accept comparison and expansion plans through their dataset-building runs. Reject duplicate plan IDs or original PDF fingerprints before publication.
+`build_heat_action_dataset --review <completed_review_folder>` accepts project-relative folders or their `expert_reviewed_dataset.json`; repeat once per plan. Require explicit completed review versions, with no latest default. Accept comparison and expansion plans through their dataset-building runs. Reject duplicate plan IDs or original PDF fingerprints before publication.
 
-Load each four-file completed review through `load_completed_review()`. Require the same agent workflow and recorded execution definition. Version 1 compares saved settings (model/provider, ordered prompt text/paths, generation, tools, budgets, and timeouts), recorded software-version fields, and archived execution-code hashes. E+V includes its exact E and V; C includes all profiles/shared limits. Source text, run IDs, timings, usage, Git commit/dirty, hardware, and loaded-state observations remain preserved but do not define compatibility. Unknown hosted revisions remain unverified.
+Load each six-file completed review through `load_completed_review()`. Require the same agent workflow and recorded execution definition. Version 1 compares saved settings (model/provider, ordered prompt text/paths, generation, tools, budgets, and timeouts), recorded software-version fields, and archived execution-code hashes. E+V includes its exact E and V; C includes all profiles/shared limits. Source text, run IDs, timings, usage, Git commit/dirty, hardware, and loaded-state observations remain preserved but do not define compatibility. Unknown hosted revisions remain unverified.
 
-Write a new `dataset_NNNN/`, preserving occupied/interrupted numbers. `heat_action_dataset.json` contains `schema_version: 1` and `plans`, each with `plan_id`, `metadata`, and `actions`; action IDs remain local. `dataset_contents.json` records exact review paths/IDs, run IDs, four-file fingerprints, common workflow/definition fingerprint, counts, UTC build time, and assembly-code fingerprints. Review evidence stays in `inputs/<plan_id>/<review_id>/`; assembly source/contracts/dependency files use `artifacts/code/`.
+Write a new `dataset_NNNN/`, preserving occupied/interrupted numbers. `heat_action_dataset.json` contains `schema_version: 1` and `plans`, each with `plan_id`, `metadata`, and `actions`; action IDs remain local. `dataset_build_details.json` records exact review paths/IDs, run IDs, six-file fingerprints, `workflow` label, `workflow_definition` and its fingerprint, counts, UTC build time, and assembly-code fingerprints. Review evidence stays in `inputs/<plan_id>/<review_id>/`; assembly source/contracts/dependency files use `artifacts/code/`.
 
-Use one writer. Recheck selected inputs, execution workflow, and current assembly code before/after copying. Validate copied reviews, data, counts, and archived code; publish `dataset_contents.json` last. Failed folders are incomplete and preserved; another build allocates a new version. New selections never overwrite earlier datasets.
+Use one writer. Recheck selected inputs, execution workflow, and current assembly code before/after copying. Validate copied reviews, data, counts, and archived code; publish `dataset_build_details.json` last. Failed folders are incomplete and preserved; another build allocates a new version. New selections never overwrite earlier datasets.
 
 `load_heat_action_dataset()` checks package identity, archived reviews, compatibility/order, clean data/counts, and code hashes in separate phases. It regenerates expected data from archived reviews without executing archived code. Later live-review edits do not affect the saved package; original model runs/source evidence remain required.
 
-`validate_heat_action_dataset <dataset_id>` exposes that loader through the CLI. It rechecks an existing numbered version without editing or rebuilding it. Both completed-output validators return 0 on success or 1 on invalid/missing evidence and make no model/OCR calls. Scope stays `open_issues_only`; assembly adds no scientific judgments. Instruction export and fine-tuning remain deferred.
+`validate_heat_action_dataset <dataset_id>` exposes that loader through the CLI. It rechecks an existing numbered version without editing or rebuilding it. Both dataset validators return 0 on success or 1 on invalid/missing evidence and make no model/OCR calls. Scope stays `open_issues_only`; assembly adds no scientific judgments. Instruction export and fine-tuning remain deferred.
 
 ## 7. Study checkpoint and next steps
 
 ### Current checkpoint
 
-All three workflows have completed early live runs on both plans. These reviewed outputs used earlier settings and are not the final study set or a live test of the current budgets.
+All three workflows have completed early live runs on both plans. The extracted datasets examined so far used earlier settings; they are not the final study set or a live test of the current budgets.
 
 <details>
-<summary>Earlier live outputs and preliminary observations</summary>
+<summary>Earlier extracted datasets and preliminary observations</summary>
 
-| Plan | Reviewed E → V | Reviewed C | Preliminary observations |
+| Plan | Examined E → V | Examined C | Preliminary observations |
 | --- | --- | --- | --- |
 | Freetown (`plan_0001`) | `run_extract_0008` → `run_verify_0002` | `run_collaboration_0005` | All contain 14 action records. C completed follow-up checks using 21 requests in 28m59s. Source/citation gaps remain; the E/V pair predates later prompts and automatic citation processing. |
-| Paris (`plan_0002`) | `run_extract_0002` → `run_verify_0006` | `run_collaboration_0002` | E/V contain 36/38 records; C contains 77. C completed four worker tasks using 21 requests in 38m36s. Review found useful distinctions alongside unnecessary splitting, missed activities/details, and uncertain eligibility. |
+| Paris (`plan_0002`) | `run_extract_0002` → `run_verify_0006` | `run_collaboration_0002` | E/V contain 36/38 records; C contains 77. C completed four worker tasks using 21 requests in 38m36s. Review found useful distinctions alongside unnecessary splitting, missed actions/details, and uncertain eligibility. |
 
-Paris V matched 100 of 130 quotations against available text and flagged 30; C matched 64 of 149 and flagged 85. Neither made a citation correction. Most C flags aligned after relaxing spacing or typographic punctuation in a read-only investigation; the saved matcher and outputs were unchanged. These are location/fidelity diagnostics, not evidence-adequacy scores or proof that one workflow is better.
+Paris V matched 100 of 130 quotations against available text and flagged 30; C matched 64 of 149 and flagged 85. Neither made a citation correction. Most C flags aligned after relaxing spacing or typographic punctuation in a read-only investigation; the saved matcher and extracted datasets were unchanged. These are location/fidelity diagnostics, not evidence-adequacy scores or proof that one workflow is better.
 
 </details>
 
-The core software path, including completed-output validation, is implemented. Current guidance, budgets, timeout handling, and saved-evidence checks passed offline tests; fresh live checks remain pending. Both registered plans belong to the comparison sample, and the existing reference is an unfrozen guided starter. Eight additional plans, complete final run selections, expert assessment, and real dataset building remain. [CHANGELOG.md](CHANGELOG.md) records test results, failures, and revisions.
+The core software path, including validation of completed datasets, is implemented. Current guidance, budgets, timeout handling, and saved-evidence checks passed offline tests; fresh live checks remain pending. Both registered plans belong to the comparison sample, and the existing reference is an unfrozen guided starter. Eight additional plans, complete final run selections, expert assessment, and real dataset building remain. [CHANGELOG.md](CHANGELOG.md) records test results, failures, and revisions.
 
 ### Next steps
 
@@ -737,22 +743,22 @@ Remaining work is real-plan execution and expert judgment. Pilots may identify f
 
 | Step | Remaining work |
 | --- | --- |
-| Pilot review | Complete/validate/freeze initial references; test activity grouping, scoring, evidence judgments, V resolutions, and disagreements. |
+| Pilot review | Complete/validate/freeze initial references; test action grouping, scoring, evidence judgments, V resolutions, and disagreements. |
 | Complete study | Add/prepare eight plans, check current E/V/C, fix final versions, and run all ten under the full-rerun rule. Maintain the manual run log. |
 | Assess and report | Complete judgments, validate, calculate, and summarize all ten plans. Check sample/versions manually and choose one workflow. |
-| Build dataset | Rerun that workflow with dataset-building purpose; pilot open-issue review, finalization, both completed-output validators, and combined assembly on real plans. |
+| Build dataset | Rerun that workflow with dataset-building purpose; pilot open-issue review, finalization, both dataset validators, and combined assembly on real plans. |
 | Later training | Instruction export and fine-tuning follow dataset assembly. |
 
 ## Appendix: supporting JSON files
 
-Existing workflow fields are defined in the [JSON contract map](#json-contracts). The expert reference format is defined by [expert_reference.schema.json](schemas/expert_reference.schema.json), which reuses the existing plan data schema.
+Supporting study fields are defined in the [JSON contract map](#json-contracts). The expert reference dataset format is defined by [expert_reference.schema.json](schemas/expert_reference.schema.json), which reuses the existing plan data schema.
 
 <details>
 <summary>Reference, freeze, and assessment field tables</summary>
 
-### Expert reference form
+### Expert reference dataset form
 
-Use `data/comparison/expert_references/<plan_id>/expert_reference.json` for the expert's PDF-coded reference shared by all three outputs. Complete it before viewing outputs where possible and record prior exposure. Initial forms can serve the final comparison after review and freezing.
+Use `data/comparison/expert_references/<plan_id>/expert_reference.json` for the expert reference dataset used to assess all three extracted datasets. Complete it before viewing extracted datasets where possible and record prior exposure. Initial forms can serve the final comparison after review and freezing.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -763,9 +769,9 @@ Use `data/comparison/expert_references/<plan_id>/expert_reference.json` for the 
 | `instructions` | list of strings; optional | Editing guidance supplied in new forms, outside coded content. |
 | `plan_issues` | object; optional | Expert concerns in `issues`, using the shared issue fields with `expert` origin and `expert` or null resolver. |
 
-New forms include instructions, issues, and counters. Older version 1 forms remain readable under the same evidence/type checks. Reference issue IDs are independent of model issues. Validation checks are defined [above](#expert-reference-validation--implemented); experts establish source support and completeness.
+New forms include instructions, issues, and counters. Older version 1 forms remain readable under the same evidence/type checks. Reference issue IDs are independent of model issues. Validation checks are defined [above](#expert-reference-dataset-validation--implemented); experts establish source support and completeness.
 
-### Expert reference freeze
+### Expert reference dataset freeze
 
 `data/comparison/expert_references/<plan_id>/reference_freeze.json` follows [expert_reference_freeze.schema.json](schemas/expert_reference_freeze.schema.json). All fields are required.
 
@@ -784,7 +790,7 @@ New forms include instructions, issues, and counters. Older version 1 forms rema
 
 ### Manual assessment
 
-Experts compare saved E, E+V, and C outputs with the same frozen reference. CSV review tables hold matches, scores, support/evidence judgments, V-resolution checks, and reasons. C's collaboration and issue handling are described in review notes. Generated metadata follows [assessment_metadata.schema.json](schemas/assessment_metadata.schema.json); manual judgments are not entered in JSON.
+Experts compare saved E, E+V, and C datasets with the same frozen expert reference dataset. CSV review tables hold matches, scores, support/evidence judgments, V-resolution checks, and reasons. C's collaboration and issue handling are described in review notes. Generated metadata follows [assessment_metadata.schema.json](schemas/assessment_metadata.schema.json); manual judgments are not entered in JSON.
 
 | Metadata field | Type | Meaning |
 | --- | --- | --- |

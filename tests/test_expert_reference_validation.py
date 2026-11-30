@@ -1,5 +1,7 @@
 """Check source-bound expert forms without altering references or model evidence."""
 
+from saved_json import read_json_file
+
 import copy
 import json
 import subprocess
@@ -21,7 +23,7 @@ def _reference_path(root: Path) -> Path:
 
 
 def _read_reference(root: Path) -> dict:
-    return json.loads(_reference_path(root).read_text(encoding="utf-8"))
+    return read_json_file(_reference_path(root))
 
 
 def _write_reference(root: Path, reference: dict) -> None:
@@ -108,7 +110,7 @@ def test_valid_reference_uses_original_pdf_without_preparation_or_model_access(
     project: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("HF_TOKEN", raising=False)
-    model_output = project / "runs/plan_0001/run_extract_0001/output.json"
+    model_output = project / "runs/plan_0001/run_extract_0001/run_details.json"
     model_output.parent.mkdir(parents=True)
     model_output.write_text("Invalid model output must not be read.")
     before = _snapshot(project)

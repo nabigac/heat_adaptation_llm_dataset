@@ -2,7 +2,7 @@
 
 Dated decisions, changes, failures, and findings from development. Entries describe the setup and evidence at the time. Current study methods and commands are in [DESIGN.md](DESIGN.md), [README.md](README.md), and [IMPLEMENTATION.MD](IMPLEMENTATION.MD).
 
-[2026-11-18](#2026-11-18) · [2026-11-19](#2026-11-19) · [2026-11-20](#2026-11-20) · [2026-11-21](#2026-11-21) · [2026-11-22](#2026-11-22) · [2026-11-23](#2026-11-23) · [2026-11-24](#2026-11-24) · [2026-11-25](#2026-11-25) · [2026-11-29](#2026-11-29)
+[2026-11-18](#2026-11-18) · [2026-11-19](#2026-11-19) · [2026-11-20](#2026-11-20) · [2026-11-21](#2026-11-21) · [2026-11-22](#2026-11-22) · [2026-11-23](#2026-11-23) · [2026-11-24](#2026-11-24) · [2026-11-25](#2026-11-25) · [2026-11-29](#2026-11-29) · [2026-11-30](#2026-11-30)
 
 <details>
 <summary>Categories and entry template</summary>
@@ -384,7 +384,7 @@ Related changes on the same date are grouped below. Historical labels, settings,
 
 <a id="2026-11-29"></a>
 <details open>
-<summary><strong>2026-11-29</strong> — agent workflow terminology (1 entry)</summary>
+<summary><strong>2026-11-29</strong> — agent workflows and dataset terminology (2 entries)</summary>
 
 ### 2026-11-29 — Clarify agent workflows and multi-agent roles
 
@@ -394,5 +394,29 @@ Related changes on the same date are grouped below. Historical labels, settings,
 - **Reason:** Make the comparison and agent roles clearer while preserving study rules and interfaces. E+V and C both use multiple agents with different interaction patterns.
 - **Observed result:** Checks passed for 120 local links/anchors, 24 README commands, three schema field tables, and Markdown structure. All 33 earlier entries were preserved. Code, settings, and research data are unchanged.
 - **Remaining questions:** None for the terminology change. Real-plan pilots and expert assessment remain pending; this edit supplies no new quality findings.
+
+### 2026-11-29 — Distinguish extracted, reference, and reviewed datasets
+
+- **Category:** Research / Process
+- **Problem:** Output blurred structured data, raw responses, and reviewed products.
+- **Decision/change:** Use extracted dataset for E/E+V/C data, expert reference dataset for the independently coded benchmark, expert-reviewed plan dataset after open-issue review, and heat adaptation action dataset for the combined collection. Update the guides, diagram, scoring tables, headings, and links. Preserve technical output/token terms, file/field names, commands, and historical entries.
+- **Reason:** Clarify what is compared and what becomes the final collection without changing the study or review scope.
+- **Observed result:** Checks passed for 114 local links/anchors, 22 README commands, three schema field tables, and Markdown structure. All 34 earlier entries, command examples, identifiers, and numeric parameters were preserved. Code, prompts, settings, and research data are unchanged.
+- **Remaining questions:** Real-plan pilots and expert assessment remain pending. Expert review covers remaining open issues only; the terminology supplies no new quality findings.
+
+</details>
+
+<a id="2026-11-30"></a>
+<details>
+<summary><strong>2026-11-30</strong> — workflow and dataset naming (1 entry)</summary>
+
+### 2026-11-30 — Standardize workflow commands and dataset records
+
+- **Category:** Code / Data / Process
+- **Problem:** Mode/configuration labels, combined run files, and activity/output assessment fields obscured the stages and their records.
+- **Decision/change:** Rename E/V/C commands to workflows and review commands to dataset creation/validation/finalization; use `--workflow`. Separate `extracted_dataset.json`/`run_details.json` and `dataset_for_review.json`/`review_setup.json`. Save clean `expert_reviewed_dataset.json` with `completed_review_details.json`, and combined data with `dataset_build_details.json`. Preserve preceding-stage packages under `inputs/`. Use action groups, original extracted action IDs, and workflow fields in assessments/metrics. Migrate historical runs and V input snapshots once; active commands/readers reject retired names. Update the guides without rewriting earlier log entries.
+- **Reason:** Clarify data, execution, review setup, completed decisions, and assembly while preserving scientific content and authentic execution evidence.
+- **Observed result:** All 25 historical runs load after migration; all 15 accepted datasets and original run-state values are preserved. Eight V snapshots identify both new E files. A fingerprint audit found 9,665 other original files unchanged. Originals, staging, and audit are retained under `artifacts/migrations/dataset_naming_2026-11-30/`. All 3,008 tests passed with 11 existing OCR dependency warnings; 119 local links/anchors, 22 README CLI examples, and four dataset field tables checked. All 35 earlier log entries were preserved. No live model calls were made.
+- **Remaining questions:** None for this migration. Naming and consistency checks do not establish extraction accuracy or expert-review quality.
 
 </details>

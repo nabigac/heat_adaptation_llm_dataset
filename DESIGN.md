@@ -113,9 +113,9 @@ This example groups tree planting across two wards, with a linked issue for cost
 
 ### Evidence and issues
 
-Evidence comes from heat adaptation plans and documents. It consists of exact quotations from continuous source passages. Each quotation cites every PDF page containing its words, counting from 1 rather than using printed page labels. Separate passages have separate evidence entries. Wording, punctuation, and line breaks are preserved. When optical character recognition (OCR), which reads text from images, is unreliable, identifiable excerpts are used and unresolved gaps are recorded.
+Extracted actions are supported by exact quotations from continuous passages in the source PDF, with physical page references counted from 1. Separate passages have separate evidence entries. Unresolved reading gaps, including optical character recognition (OCR) errors, are recorded as issues.
 
-Concerns about one action are grouped into one issue. The E+V workflow keeps issue IDs and origins from the E workflow so that changes can be followed, and records V's explanations of its fixes. The C workflow uses separate action and issue IDs because it runs independently. Expert corrections follow the comparison in separate datasets prepared for expert review.
+Concerns about the same action are grouped into one issue. The E+V workflow retains E's issue IDs and origins and records V's claimed fixes. The C workflow uses independent action and issue IDs. Expert corrections follow the comparison in separate datasets for review.
 
 ### Agent workflows and comparison
 

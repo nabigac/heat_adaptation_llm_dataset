@@ -15,7 +15,7 @@ LLM inference uses hugging face with deepinfra as the fixed host. PDF preparatio
 ## study design
 
 1. develop and refine the study process on two plans.
-2. add eight plans and fix the final code, prompts, settings, and preparations.
+2. add eight plans (10 plans total, including the initial 2 plans) and fix the final code, prompts, settings, and preparations.
 3. run all ten plans through 3 agentic workflows (E, E+V, and C) to receive **30 extracted datasets from successful runs**.
 4. experts compare the three extracted datasets for each plan against its expert reference dataset.
 
@@ -139,14 +139,45 @@ uv run --locked heat-adaptation-llm-dataset create_expert_reference plan_0001
 
 edit `data/comparison/expert_references/plan_0001/expert_reference.json` from the PDF. replace `TODO:` guidance and remove unused blanks. complete it before viewing extracted datasets where no prior exposure has occurred.
 
+choose the edit commands you need. add a guided blank action or issue:
+
 ```bash
 uv run --locked heat-adaptation-llm-dataset edit_expert_reference \
   --plan-id plan_0001 --add-action
+
+uv run --locked heat-adaptation-llm-dataset edit_expert_reference \
+  --plan-id plan_0001 --add-issue
+```
+
+remove the highest-ID untouched blank action or issue:
+
+```bash
+uv run --locked heat-adaptation-llm-dataset edit_expert_reference \
+  --plan-id plan_0001 --remove-action
+
+uv run --locked heat-adaptation-llm-dataset edit_expert_reference \
+  --plan-id plan_0001 --remove-issue
+```
+
+or remove a specific record by ID, replacing these example IDs with yours:
+
+```bash
+uv run --locked heat-adaptation-llm-dataset edit_expert_reference \
+  --plan-id plan_0001 --remove-action action_0002
+
+uv run --locked heat-adaptation-llm-dataset edit_expert_reference \
+  --plan-id plan_0001 --remove-issue issue_0002
+```
+
+use one edit operation per command. the editor preserves stable IDs and rejects frozen forms. when the reference is complete, validate and freeze it:
+
+```bash
 uv run --locked heat-adaptation-llm-dataset validate_expert_reference plan_0001
+
 uv run --locked heat-adaptation-llm-dataset freeze_expert_reference plan_0001
 ```
 
-the editor can add actions/issues or remove an untouched blank or explicit ID. it preserves stable IDs and rejects frozen forms. freezing records exact reference/PDF fingerprints, time, and readiness confirmation. experts establish accuracy and completeness. see [reference tools](IMPLEMENTATION.MD#expert-reference-dataset-creation--implemented).
+freezing records exact reference/PDF fingerprints, time, and readiness confirmation. experts establish accuracy and completeness. see [reference tools](IMPLEMENTATION.MD#expert-reference-dataset-creation--implemented).
 
 ### 4. create, compare, and fill the assessment
 

@@ -1,14 +1,12 @@
 # Design Doc: Heat Adaptation LLM Dataset
 
-**Research design · updated 2026-11-29**
-
-[Sample](#study-sample) · [Agent workflows](#agent-workflows-and-comparison) · [Evaluation](#4-evaluation) · [Dataset building](#5-post-study-dataset-building) · [Coding rules](#f-action-coding-rules) · [Calculations](#g-evaluation-measures-and-calculations)
+**Research design · updated 2026-11-30**
 
 ## 1. Context and problem
 
 Heat adaptation actions are spread across government plans, with varied terminology, layouts, and evidence. Extracting them into consistent records could support comparison across jurisdictions, but requires careful grouping, source interpretation, and review.
 
-This study pairs heat adaptation experts with open-weight large language models (LLMs) accessed through hosted APIs. It preserves source documents, prompts, settings, available model-version information, extracted datasets, and expert judgments so the study process can be examined and reproduced.
+This study pairs heat adaptation experts with open-weight large language models (LLMs) to explore how expert-LLM approaches can enable data extraction and dataset building.
 
 The study compares three agent workflows as experimental conditions:
 
@@ -20,10 +18,9 @@ The study compares three agent workflows as experimental conditions:
 
 ## 2. Research aim and objectives
 
-Develop and evaluate three agentic extraction workflows with heat adaptation experts, then build a heat adaptation action dataset using the selected workflow.
+The study aims to develop and evaluate three agentic extraction workflows with heat adaptation experts and build a heat adaptation action dataset using the selected workflow.
 
-1. **Understand how experts and LLMs develop the study process.** Document problems, revisions, and practical lessons from refinement.
-2. **Evaluate sequential verification and coordinated multi-agent collaboration.** Compare E, E+V, and C for action accuracy/completeness, evidence, unresolved issues, and successful-run resource use.
+The first objective is to understand how experts and LLMs develop the study process, including problems, revisions, and practical lessons from refinement. The second is to compare E, E+V, and C for action accuracy and completeness, evidence quality, unresolved issues, and successful-run resource use, examining sequential verification and coordinated multi-agent collaboration.
 
 The workflows are agentic: models can request document tools while completing their tasks. E+V and C both use multiple agents; E+V follows a fixed sequence, while C adapts task allocation and coordination. Dataset building follows the comparison study; instruction export and fine-tuning are deferred.
 
@@ -31,7 +28,7 @@ The workflows are agentic: models can request document tools while completing th
 
 ### Eligible plans
 
-Plans must be:
+Eligible plans are:
 
 - Final, publicly available English documents issued by governments or public agencies, published or updated in 2010 or later.
 - Explicitly about heat, or contain a dedicated heat section with at least one action.
@@ -41,15 +38,15 @@ Experts screen eligibility and select varied lengths, layouts, and plan types, e
 
 ### Study sample
 
-All ten plans belong to one comparison sample. Use two first to build and test the study process, then extend execution to the other eight. Study runs use `purpose: comparison`; manually recorded versions and run IDs identify the final study results.
+The planned comparison sample includes ten plans. Two plans initially support development and testing of the study process, after which execution extends to the remaining eight. Study runs use `purpose: comparison`; manually recorded versions and run IDs identify the final study results.
 
 | Stage | Plans | Use |
 | --- | --- | --- |
-| Initial refinement | 2 | Build the study process, refine prompts/tools, and check execution. |
-| Additional sample | 8 | Extend execution after initial refinement; document further revisions. |
-| Final comparison | All 10 | Run and assess E, E+V, and C under the final settings. |
+| Initial refinement | 2 | Development of the study process, prompt/tool refinement, and execution checks. |
+| Additional sample | 8 | Extended execution after initial refinement, with further revisions documented. |
+| Final comparison | All 10 | Execution and assessment of E, E+V, and C under the final settings. |
 
-Record selection reasons, document characteristics, and which plans informed refinements. Preserve earlier runs and extracted datasets; rerun all ten under the [final selection rules](#final-versions-and-dataset-selection).
+Selection reasons, document characteristics, and the plans informing refinements are documented. Earlier runs and extracted datasets are preserved as history; all ten plans are rerun under the [final selection rules](#final-versions-and-dataset-selection).
 
 ### Extracted dataset and action records
 
@@ -61,15 +58,62 @@ Each workflow produces one extracted dataset per plan, containing:
 | `plan_data.actions` | One record per specific heat adaptation action across the plan. |
 | `plan_issues.issues` | Grouped concerns, source gaps, conflicts, and possible omissions. |
 
-Group repeated occurrences of the same action while retaining quantities, implementers, locations, phases, timing, costs, benefits, and evidence. Separate different primary tasks or deliverables, even under one programme. Tree planting and drinking fountains are separate actions; differing planting locations alone do not create separate records.
+Repeated occurrences of the same action are grouped while retaining quantities, implementers, locations, phases, timing, costs, benefits, and evidence. Different primary tasks or deliverables have separate records, even under one programme. For instance, tree planting and drinking fountains are separate actions, but differing tree planting locations alone do not create separate records. Tree planting across those locations is grouped together as one action.
 
-The [appendix](#appendix-dataset-coding-rules-and-evaluation) defines all fields, categories, missing values, and coding rules.
+The [appendix](#appendix-dataset-coding-rules-and-evaluation) defines all fields, categories, missing values, and coding rules. A fictional JSON example of an extracted dataset from a plan is included below:
+
+```json
+{
+  "plan_data": {
+    "metadata": {
+      "plan_title": "Example City Heat Action Plan",
+      "jurisdiction_name": "Example City",
+      "country": "Example Country",
+      "plan_scale": "city",
+      "plan_type": "heat_specific_plan",
+      "publication_year": 2026,
+      "lead_agencies": ["Example City Council"],
+      "source_url": "https://example.org/heat-plan.pdf",
+      "date_accessed": "2026-11-18",
+      "language": "English"
+    },
+    "actions": [{
+      "action_id": "action_0001",
+      "action": "Example City Council plans to plant 100 street trees in North Ward and 200 in South Ward.",
+      "action_type": ["nature-based"],
+      "action_status": "planned",
+      "action_location": "North Ward; South Ward",
+      "action_recipient": null,
+      "action_cost": null,
+      "action_benefit": "Expected reduction in heat.",
+      "evidence": [{
+        "quote": "Example City Council plans to plant 100 street trees in North Ward and 200 in South Ward to reduce heat.",
+        "page_numbers": [4]
+      }]
+    }]
+  },
+  "plan_issues": {
+    "issues": [{
+      "issue_id": "issue_0001",
+      "related_action_id": "action_0001",
+      "issue_description": "Planting costs in the table on PDF page 5 could not be recovered from prepared text or OCR.",
+      "issue_type": "source_issue",
+      "issue_origin": "extractor",
+      "issue_status": "open",
+      "resolved_by": null,
+      "resolution": null
+    }]
+  }
+}
+```
+
+This example groups tree planting across two wards, with a linked issue for costs that could not be recovered from a table. It represents `extracted_dataset.json`; execution details are stored separately in `run_details.json`.
 
 ### Evidence and issues
 
-Evidence uses exact continuous quotations and every physical PDF page containing the quoted words, counted from 1. Separate passages have separate evidence entries. Quotations preserve wording, punctuation, and line breaks. When optical character recognition (OCR) is unreliable, use locatable excerpts and record unresolved gaps.
+Evidence comes from heat adaptation plans and documents. It consists of exact continuous quotations, with citations to every physical PDF page containing the quoted words, counted from 1. Separate passages have separate evidence entries. Quotations preserve wording, punctuation, and line breaks. When optical character recognition (OCR) is unreliable, locatable excerpts are used and unresolved gaps are recorded.
 
-In extracted datasets, group concerns about one action into one issue. Source problems and possible omissions may have no action link. V retains E issue IDs/origins and records its claimed fixes. C maintains independent action/issue identities. Expert corrections follow the comparison in separate dataset-building review drafts.
+In extracted datasets, concerns about one action are grouped into one issue. The E+V workflow retains issue IDs and origins from the E workflow and records its claimed fixes. The C workflow maintains independent action and issue identities. Expert corrections follow the comparison in separate dataset-building review drafts.
 
 ### Agent workflows and comparison
 
@@ -81,38 +125,35 @@ In extracted datasets, group concerns about one action into one issue. Source pr
 
 All inference uses Hugging Face with DeepInfra as the fixed host. PDF preparation, EasyOCR, and source tools run locally through MCP, the interface connecting models to document tools. C may run independent assignments in parallel, exchange relevant findings, revise a shared draft, and assemble one answer. Both workers contribute; roles remain fixed while tasks vary.
 
-During refinement, experts review extracted datasets against the PDFs and revise prompts, coding guidance, tools, and review procedures. Preserve examples showing the problem, revision, and observed outcome. Current results and implementation limits are described in [IMPLEMENTATION.MD](IMPLEMENTATION.MD#current-checkpoint).
+During assessment, experts review extracted datasets against the PDFs and revise prompts, coding guidance, tools, and review procedures. Examples of problems, revisions, and observed outcomes are preserved. Current results and implementation limits are described in [IMPLEMENTATION.MD](IMPLEMENTATION.MD#current-checkpoint).
 
 #### Final versions and dataset selection
 
-Version and run selection are tracked manually:
+The final study definition includes the code version, model/host identities, prompts, generation controls, tools, budgets, timeouts, validation/repair policies, each plan's source/preparation version, and the coding and scoring rules. Versions and selected run IDs are recorded manually.
 
-1. Record the final code version, model/host identities, prompts, generation controls, tools, budgets, timeouts, validation/repair policies, and each plan's source/preparation version. Fix coding and scoring rules.
-2. Run all ten plans under the final settings with `purpose: comparison`. For each, record the first validated successful E, its first successful linked V, and the first successful independent C. V retries retain that E. The purpose label alone does not identify final selections.
-3. Retry execution failures with unchanged settings. **Any change to the study process requires rerunning all three agent workflows across all ten plans**, including earlier successes.
-4. Check the manual log and saved evidence before assessment/reporting: all **30 selected extracted datasets** must use the final versions. Keep earlier runs and extracted datasets as history.
+All ten plans are run under the final settings with `purpose: comparison`. For each plan, the selected datasets are the first validated successful E, its first successful linked V, and the first successful independent C. Verifier retries retain that E. The purpose label alone does not identify the final selections.
 
-Each workflow uses its own fixed definition across plans. C's task sequence may adapt within that definition. No software command to create or freeze a study round is required.
+Execution failures are retried with unchanged settings. **Any change to the study process requires rerunning all three agent workflows across all ten plans**, including earlier successes. Before assessment/reporting, the manual log and saved evidence are used to check that all **30 selected extracted datasets** use the final versions. Earlier runs and extracted datasets remain available as history.
 
 #### Budgets, processing, and preservation
 
-Each workflow has a 90-minute ceiling, including a protected 30-minute final-answer window. E+V shares the first 60 minutes between complete E execution and V investigation; an E exceeding that allowance cannot enter timed E+V. C shares its budget across all agents. Human waiting is excluded. Common ceilings do not establish equal computation; [implementation settings](IMPLEMENTATION.MD#current-configuration-settings) define the other limits.
+Each workflow has a 90-minute ceiling, including a protected 30-minute final-answer window. E+V shares the first 60 minutes between complete E execution and V investigation; an E exceeding that allowance cannot enter timed E+V. C shares its budget across all agents. Common ceilings do not establish equal computation; [implementation settings](IMPLEMENTATION.MD#current-configuration-settings) define the other limits.
 
-A submitted tool timeout fails the execution, preserves available evidence/late replies, and stops further model requests. Ordinary unreadable-source/OCR replies may remain recoverable. Execution success means format and execution checks pass; experts still judge substantive quality.
+Execution success means format and execution checks pass; experts still judge substantive quality.
 
 All extracted datasets receive the same quotation-location checks. A single-page citation is corrected only when its readable cited page does not match and the full quotation matches exactly one other available physical page. Matching tolerates whitespace differences while preserving wording/punctuation. Ambiguous and unmatched quotations remain flagged. Raw replies, candidates, repairs, settings, tool use, and available usage are preserved. V receives processed E; assessment uses processed extracted datasets before expert corrections.
 
-Successful-run finalization and loading check accepted answers against preserved final candidates and archived code against startup checksums. Saved C inputs must match their source/settings; chronology uses parsed UTC times. These checks establish record consistency, while experts judge accuracy.
+When saving a successful run or reading it later, Python checks that the extracted dataset matches the saved final answer and that the code files saved with the run have not changed. For C, it also checks that the saved inputs match the recorded plan and settings. Recorded start and end times are checked for correct order. These checks confirm that the saved files agree; experts assess the accuracy of the extracted data.
 
 ## 4. Evaluation
 
 ### Expert reference dataset and scoring
 
-Experts code one reference dataset per plan from the original PDF using the same action rules. Complete it before viewing extracted datasets where no prior exposure has occurred; record exposure from initial testing or later refinement. Review, validate, and freeze the completed form before scoring all three extracted datasets against it.
+Experts code one reference dataset per plan from the original PDF using the same action rules. Where no prior exposure has occurred, the reference is completed before experts view extracted datasets. The completed reference is reviewed, validated, and frozen before all three extracted datasets are scored against it.
 
-Reference freezing records exact reference/PDF fingerprints, time, and readiness confirmation. Reference, assessment, and review records do not capture names or study IDs. Software checks structure and links; experts establish completeness and source meaning. Reference IDs remain stable and deleted IDs are not reused. Guided placeholders must be completed or removed. Reference issues use the expert role and remain separate from model issues.
+Reference freezing records exact reference/PDF fingerprints, time, and readiness confirmation.
 
-Match actions by meaning. Combine split/duplicate extracted records, retain all substantive claims, and assess each action in a bundled record separately. Each reference action receives one score:
+Actions are matched by meaning. Split or duplicate extracted records are combined with all substantive claims retained, while each action in a bundled record is assessed separately. Each reference action receives one score:
 
 | Score | Judgment |
 | --- | --- |
@@ -132,13 +173,13 @@ Required details include description, type, status, places, recipients, costs/be
 | Review issues | Open issues in E, E+V, and C; expert-confirmed/claimed V resolutions for initially open E issues. |
 | Resources | Runtime and provider-reported input/output tokens for selected successful runs. |
 
-Check actions absent from the reference against the PDF before judging them unsupported. Confirm a V resolution only when every grouped concern is addressed. Describe C issue handling and agent disagreements in notes, without matching its issue IDs to E's.
+Actions absent from the reference are checked against the PDF before being judged unsupported. A V resolution is confirmed only when every grouped concern is addressed. C issue handling and agent disagreements are described in review notes, without matching its issue IDs to E's.
 
-Experts fill prepopulated assessment CSVs; generated metadata identifies inputs and fingerprints. Use explicit run IDs from the manual log for final assessments; latest-run defaults support earlier review. Assessments accept only extracted datasets from comparison-purpose runs, including when selecting defaults. Software validates records and calculates measures without supplying judgments or certifying the final settings/sample. See [calculation rules](#g-evaluation-measures-and-calculations) and the [worked scoring example](IMPLEMENTATION.MD#worked-scoring-example).
+Expert judgments are recorded in prepopulated assessment CSVs; generated metadata identifies inputs and fingerprints. Final assessments use explicit run IDs from the manual log; latest-run defaults support earlier review. Assessments accept only extracted datasets from comparison-purpose runs, including when selecting defaults. Software validates records and calculates measures without supplying judgments or certifying the final settings/sample. Calculations are described in the [calculation rules](#g-evaluation-measures-and-calculations) and the [worked scoring example](IMPLEMENTATION.MD#worked-scoring-example).
 
 ### Analysis and limitations
 
-Compare E+V minus E and C minus E+V within each plan. Report all ten plans, counts/denominators, and equal-weight means of valid per-plan percentages. Each paired summary uses plans with both measures available. Identify contributing/excluded plans for every measure.
+Within-plan comparisons estimate E+V minus E and C minus E+V. Reporting covers all ten plans, counts/denominators, and equal-weight means of valid per-plan percentages. Paired summaries include plans with both measures available, with contributing and excluded plans identified for every measure.
 
 Pending judgments and missing observations remain `null`; zero denominators are not applicable. Runtime/token totals cover selected successful runs, excluding retries, superseded work, preparation, and human review. Failures remain execution history, outside quantitative outcomes.
 
@@ -152,9 +193,9 @@ Interpretation will account for:
 
 ## 5. Post-study dataset building
 
-Choose one workflow and rerun it with `purpose: dataset_building`, including the original ten plans. Those plans retain `study_set: comparison`; additional plans use `study_set: expansion`. V requires an E with the same purpose, and retries retain their purpose. Purpose controls eligibility and bookkeeping without changing extraction rules. Comparison assessments accept only comparison-purpose runs.
+Following comparison, one workflow is selected for dataset building. The original ten plans are rerun with `purpose: dataset_building`, and additional plans are processed through the same workflow. The original plans retain `study_set: comparison`; additional plans use `study_set: expansion`. V requires an E with the same purpose, and retries retain their purpose. Purpose controls eligibility and bookkeeping without changing extraction rules. Comparison assessments accept only comparison-purpose runs.
 
-Experts review **remaining open issues only**. Retain every original issue; open concerns and newly raised expert concerns require expert resolutions before finalization. Preserve model-resolved statuses/resolutions. After action merges/removals, update links while retaining the original concerns. Record `review_scope: open_issues_only`; completeness, omissions, and model-resolved concerns remain outside this review scope.
+Expert review covers **remaining open issues only**. Every original issue is retained; open concerns and newly raised expert concerns require expert resolutions before finalization. Model-resolved statuses/resolutions remain unchanged. Links are updated after action merges/removals while retaining the original concerns. Reviews are recorded with `review_scope: open_issues_only`; completeness, omissions, and model-resolved concerns remain outside this review scope.
 
 | Stage | Saved product |
 | --- | --- |
@@ -162,11 +203,11 @@ Experts review **remaining open issues only**. Retain every original issue; open
 | Expert-reviewed dataset | Clean `metadata`/`actions`, a separate `completed_review_details.json`, and exact draft/run copies. |
 | Heat adaptation action dataset | `heat_action_dataset.json` with one entry per plan; `dataset_build_details.json` and preserved review copies identify its inputs and workflow. |
 
-`finalize_reviewed_dataset` checks issues before removing them from the data product. `build_heat_action_dataset` requires explicit completed review versions, rejects duplicate plan IDs/original PDFs, and enforces one recorded workflow. Compare model/provider settings, prompts, tools, budgets, software-version information, and archived code; E+V includes both linked stages and C includes its workers. Matching recorded information cannot verify undisclosed hosted revisions.
+`finalize_reviewed_dataset` checks issues before removing them from the data product. `build_heat_action_dataset` requires explicit completed review versions, rejects duplicate plan IDs/original PDFs, and enforces one recorded workflow. Compatibility is established by comparing model/provider settings, prompts, tools, budgets, software-version information, and archived code; E+V includes both linked stages and C includes its workers. Matching recorded information cannot verify undisclosed hosted revisions.
 
 Expert-reviewed datasets and the combined heat adaptation action dataset contain **no issue objects**; separate review evidence retains the decisions and source limitations. Further edits start a new draft, and each combined build preserves a new version. Read-only `validate_reviewed_dataset` and `validate_heat_action_dataset` recheck saved datasets and evidence without changing them or supplying expert judgments.
 
-Comparison work uses `data/comparison/`; drafts, expert-reviewed datasets, and combined versions use `data/dataset_building/`. PDFs, preparations, and model runs are shared across stages. The core software path is implemented; real-plan pilots and study execution remain. Instruction export and fine-tuning are deferred. See the [dataset-building commands](README.md#7-build-the-full-heat-adaptation-action-dataset).
+Comparison work uses `data/comparison/`; drafts, expert-reviewed datasets, and combined versions use `data/dataset_building/`. PDFs, preparations, and model runs are shared across stages. The core software path is implemented; real-plan pilots and study execution remain. Instruction export and fine-tuning are deferred. The [dataset-building commands](README.md#7-build-the-full-heat-adaptation-action-dataset) describe the implementation.
 
 ## Appendix: dataset, coding rules, and evaluation
 
@@ -181,7 +222,7 @@ All fields are required unless marked optional. Text is nonblank unless stated o
 
 ### A. Extracted dataset and plan data
 
-The model returns an extracted dataset containing `plan_data` and `plan_issues`. Plan metadata stays inside `plan_data.metadata`; execution details are saved separately as `run_details.json`. See the implementation document's [saved run specification](IMPLEMENTATION.MD#saved-run).
+The model returns an extracted dataset containing `plan_data` and `plan_issues`. Plan metadata stays inside `plan_data.metadata`; `run_details.json` stores execution details, described in the implementation document's [saved run specification](IMPLEMENTATION.MD#saved-run).
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -352,64 +393,10 @@ For issue assessment, only initially open E issues that V marks resolved require
 
 | Report | Rule |
 | --- | --- |
-| Per-plan results | Retain counts/denominators and one exact saved calculation per plan. Manually check all 30 selected extracted datasets against final settings. |
+| Per-plan results | Counts/denominators and one exact saved calculation are retained per plan. All 30 selected extracted datasets are checked manually against the final settings. |
 | Percentages | Equal-weight mean of valid per-plan percentages across the ten-plan sample. |
 | Paired changes | E+V minus E and C minus E+V within plans, then mean over eligible pairs; percentage changes use percentage points. |
 | Counts/resources | Labelled totals by workflow; confirmed/claimed V resolutions use the same contributing plans. |
 | Missing values | `null` for pending/unavailable observations; missing required usage/duration makes its total unavailable. Zero-denominator percentages are not applicable. |
 
-Identify contributing/excluded plans for every measure. Undetermined support keeps affected quality measures pending. Check actions absent from the reference against the PDF and record reference gaps; absence alone does not establish unsupported content. Review notes retain quotation, citation, addition, issue, and C collaboration examples.
-
-<details>
-<summary>Fictional JSON example</summary>
-
-### Example extracted dataset
-
-This fictional example groups tree planting across two wards. A linked issue records costs that could not be recovered from a table.
-
-```json
-{
-  "plan_data": {
-    "metadata": {
-      "plan_title": "Example City Heat Action Plan",
-      "jurisdiction_name": "Example City",
-      "country": "Example Country",
-      "plan_scale": "city",
-      "plan_type": "heat_specific_plan",
-      "publication_year": 2026,
-      "lead_agencies": ["Example City Council"],
-      "source_url": "https://example.org/heat-plan.pdf",
-      "date_accessed": "2026-11-18",
-      "language": "English"
-    },
-    "actions": [{
-      "action_id": "action_0001",
-      "action": "Example City Council plans to plant 100 street trees in North Ward and 200 in South Ward.",
-      "action_type": ["nature-based"],
-      "action_status": "planned",
-      "action_location": "North Ward; South Ward",
-      "action_recipient": null,
-      "action_cost": null,
-      "action_benefit": "Expected reduction in heat.",
-      "evidence": [{
-        "quote": "Example City Council plans to plant 100 street trees in North Ward and 200 in South Ward to reduce heat.",
-        "page_numbers": [4]
-      }]
-    }]
-  },
-  "plan_issues": {
-    "issues": [{
-      "issue_id": "issue_0001",
-      "related_action_id": "action_0001",
-      "issue_description": "Planting costs in the table on PDF page 5 could not be recovered from prepared text or OCR.",
-      "issue_type": "source_issue",
-      "issue_origin": "extractor",
-      "issue_status": "open",
-      "resolved_by": null,
-      "resolution": null
-    }]
-  }
-}
-```
-
-</details>
+Contributing and excluded plans are identified for every measure. Undetermined support keeps affected quality measures pending. Actions absent from the reference are checked against the PDF, and reference gaps are documented; absence alone does not establish unsupported content. Review notes retain quotation, citation, addition, issue, and C collaboration examples.

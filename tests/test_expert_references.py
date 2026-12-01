@@ -9,7 +9,7 @@ import pytest
 
 import cli
 import documents
-import expert_files
+import expert_references
 import storage
 from validation import validate_expert_reference_structure
 
@@ -49,7 +49,7 @@ def test_creates_guided_form_from_collection_without_model_outputs(
     run.write_text("Invalid model output must never seed an expert reference.", encoding="utf-8")
     before = _file_contents(project)
 
-    path = expert_files.create_expert_reference(project, "plan_0001")
+    path = expert_references.create_expert_reference(project, "plan_0001")
 
     assert path == "data/comparison/expert_references/plan_0001/expert_reference.json"
     reference = read_json_file(project / path)
@@ -87,7 +87,7 @@ def test_creates_guided_form_from_collection_without_model_outputs(
 
 
 def test_creation_does_not_lock_study_set_as_saved_model_work(project: Path) -> None:
-    expert_files.create_expert_reference(project, "plan_0001")
+    expert_references.create_expert_reference(project, "plan_0001")
 
     entry, changed = documents.update_document_metadata(
         project, "plan_0001", study_set="expansion"
@@ -104,7 +104,7 @@ def test_copies_current_registered_collection_details(project: Path) -> None:
         source_url="https://example.org/corrected.pdf", date_accessed="2026-11-20",
     )
 
-    expert_files.create_expert_reference(project, "plan_0001")
+    expert_references.create_expert_reference(project, "plan_0001")
 
     metadata = read_json_file(_reference_path(project))["plan_data"]["metadata"]
     assert metadata["plan_title"] == "Corrected title"
@@ -115,7 +115,7 @@ def test_copies_current_registered_collection_details(project: Path) -> None:
 def test_removed_expert_identity_argument_writes_nothing(project):
     before = _file_contents(project)
     with pytest.raises(TypeError, match="prepared_by"):
-        expert_files.create_expert_reference(project, "plan_0001", prepared_by=["obsolete"])
+        expert_references.create_expert_reference(project, "plan_0001", prepared_by=["obsolete"])
     assert _file_contents(project) == before
 
 
@@ -123,7 +123,7 @@ def test_unknown_plan_writes_nothing(project: Path) -> None:
     before = _file_contents(project)
 
     with pytest.raises(ValueError, match="registered plan ID"):
-        expert_files.create_expert_reference(project, "plan_9999")
+        expert_references.create_expert_reference(project, "plan_9999")
 
     assert _file_contents(project) == before
 
@@ -139,7 +139,7 @@ def test_damaged_collection_is_rejected_without_writes(project: Path, damage: st
     before = _file_contents(project)
 
     with pytest.raises((OSError, ValueError)):
-        expert_files.create_expert_reference(project, "plan_0001")
+        expert_references.create_expert_reference(project, "plan_0001")
 
     assert _file_contents(project) == before
     assert not (project / "data/comparison/expert_references").exists()
@@ -161,7 +161,7 @@ def test_existing_destination_is_never_replaced(project: Path, occupied: str) ->
     before = _file_contents(project)
 
     with pytest.raises(FileExistsError):
-        expert_files.create_expert_reference(project, "plan_0001")
+        expert_references.create_expert_reference(project, "plan_0001")
 
     assert _file_contents(project) == before
     if occupied == "dangling_link":
@@ -179,7 +179,7 @@ def test_reference_folder_cannot_redirect_to_another_location(
     (project / "data/comparison/expert_references").symlink_to(target, target_is_directory=True)
 
     with pytest.raises(ValueError):
-        expert_files.create_expert_reference(project, "plan_0001")
+        expert_references.create_expert_reference(project, "plan_0001")
 
     assert list(target.iterdir()) == []
 
@@ -194,7 +194,7 @@ def test_publication_failure_leaves_no_partial_form_or_temporary_file(
 
     monkeypatch.setattr(storage.os, "link", fail_publication)
     with pytest.raises(OSError, match="publication failure"):
-        expert_files.create_expert_reference(project, "plan_0001")
+        expert_references.create_expert_reference(project, "plan_0001")
 
     assert _file_contents(project) == before
     assert list(_reference_path(project).parent.iterdir()) == []
@@ -209,7 +209,7 @@ def test_concurrent_file_is_preserved_at_publication(
 
     monkeypatch.setattr(storage.os, "link", occupy_destination)
     with pytest.raises(FileExistsError):
-        expert_files.create_expert_reference(project, "plan_0001")
+        expert_references.create_expert_reference(project, "plan_0001")
 
     assert _reference_path(project).read_bytes() == b"expert work created during publication"
     assert list(_reference_path(project).parent.iterdir()) == [_reference_path(project)]

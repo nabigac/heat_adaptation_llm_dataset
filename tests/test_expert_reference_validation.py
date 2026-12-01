@@ -13,7 +13,7 @@ from pypdf import PdfWriter
 
 import cli
 import documents
-import expert_files
+import expert_references
 import storage
 from validation import parse_expert_reference_json, validate_expert_reference
 
@@ -54,7 +54,7 @@ def project(tmp_path: Path) -> Path:
         root, pdf, plan_title="Fictional plan", source_url="https://example.org/plan.pdf",
         date_accessed="2026-11-21", study_set="comparison",
     )
-    expert_files.create_expert_reference(root, "plan_0001")
+    expert_references.create_expert_reference(root, "plan_0001")
     reference = _read_reference(root)
     reference["plan_data"]["actions"] = [{
         "action_id": "action_0001",
@@ -115,7 +115,7 @@ def test_valid_reference_uses_original_pdf_without_preparation_or_model_access(
     model_output.write_text("Invalid model output must not be read.")
     before = _snapshot(project)
 
-    reference = expert_files.validate_expert_reference(project, "plan_0001")
+    reference = expert_references.validate_expert_reference(project, "plan_0001")
 
     assert reference == _read_reference(project)
     assert len(reference["plan_data"]["actions"]) == 1
@@ -138,7 +138,7 @@ def test_reference_must_match_selected_registration(
     before = _snapshot(project)
 
     with pytest.raises(storage.ExpertReferenceValidationError) as error:
-        expert_files.validate_expert_reference(project, "plan_0001")
+        expert_references.validate_expert_reference(project, "plan_0001")
 
     assert [(p.category, p.location) for p in error.value.problems] == [("reference", location)]
     assert _snapshot(project) == before
@@ -151,7 +151,7 @@ def test_expert_coded_metadata_can_differ_from_collected_title(project: Path) ->
     })
     _write_reference(project, reference)
 
-    assert expert_files.validate_expert_reference(project, "plan_0001") == reference
+    assert expert_references.validate_expert_reference(project, "plan_0001") == reference
 
 
 def test_duplicate_action_ids_and_out_of_range_pages_are_both_reported(project: Path) -> None:
@@ -178,7 +178,7 @@ def test_page_bounds_count_physical_spreads_not_printed_sides(project: Path) -> 
     _write_reference(project, reference)
 
     with pytest.raises(storage.ExpertReferenceValidationError, match="range 1 to 3"):
-        expert_files.validate_expert_reference(project, "plan_0001")
+        expert_references.validate_expert_reference(project, "plan_0001")
 
 
 @pytest.mark.parametrize("problem", [
@@ -239,7 +239,7 @@ def test_validation_does_not_repair_or_replace_malformed_json(project: Path) -> 
     before = _snapshot(project)
 
     with pytest.raises(storage.ExpertReferenceValidationError):
-        expert_files.validate_expert_reference(project, "plan_0001")
+        expert_references.validate_expert_reference(project, "plan_0001")
 
     assert _snapshot(project) == before
 
@@ -251,7 +251,7 @@ def test_missing_required_files_are_not_recreated(project: Path, missing: str) -
     before = _snapshot(project)
 
     with pytest.raises(FileNotFoundError):
-        expert_files.validate_expert_reference(project, "plan_0001")
+        expert_references.validate_expert_reference(project, "plan_0001")
 
     assert _snapshot(project) == before
     assert not path.exists()
@@ -260,7 +260,7 @@ def test_missing_required_files_are_not_recreated(project: Path, missing: str) -
 def test_unknown_plan_cannot_validate_another_plans_form(project: Path) -> None:
     before = _snapshot(project)
     with pytest.raises(ValueError, match="registered plan ID"):
-        expert_files.validate_expert_reference(project, "plan_0002")
+        expert_references.validate_expert_reference(project, "plan_0002")
     assert _snapshot(project) == before
 
 
@@ -268,23 +268,23 @@ def test_changed_registered_original_is_rejected(project: Path) -> None:
     (project / "data/source_pdfs/plan_0001.pdf").write_bytes(b"changed original")
     before = _snapshot(project)
     with pytest.raises(ValueError, match="checksum"):
-        expert_files.validate_expert_reference(project, "plan_0001")
+        expert_references.validate_expert_reference(project, "plan_0001")
     assert _snapshot(project) == before
 
 
 def test_change_between_registration_check_and_count_is_rejected(
     project: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    registered_plan = expert_files._registered_plan
+    registered_plan = expert_references._registered_plan
 
     def change_after_check(root: Path, plan_id: str) -> dict:
         entry = registered_plan(root, plan_id)
         (root / entry["pdf_path"]).write_bytes(b"changed just before counting")
         return entry
 
-    monkeypatch.setattr(expert_files, "_registered_plan", change_after_check)
+    monkeypatch.setattr(expert_references, "_registered_plan", change_after_check)
     with pytest.raises(ValueError, match="changed before reference validation"):
-        expert_files.validate_expert_reference(project, "plan_0001")
+        expert_references.validate_expert_reference(project, "plan_0001")
 
 
 @pytest.mark.parametrize("kind", ["invalid", "empty", "encrypted"])
@@ -304,11 +304,11 @@ def test_uncountable_original_cannot_pass_reference_checks(tmp_path: Path, kind:
         root, pdf, plan_title="Fictional plan", source_url="https://example.org/plan.pdf",
         date_accessed="2026-11-21", study_set="comparison",
     )
-    expert_files.create_expert_reference(root, "plan_0001")
+    expert_references.create_expert_reference(root, "plan_0001")
     before = _snapshot(root)
 
     with pytest.raises(ValueError, match="Could not count physical pages"):
-        expert_files.validate_expert_reference(root, "plan_0001")
+        expert_references.validate_expert_reference(root, "plan_0001")
 
     assert _snapshot(root) == before
 
@@ -324,7 +324,7 @@ def test_reference_cannot_redirect_to_another_file(
     before = _snapshot(project)
 
     with pytest.raises(ValueError):
-        expert_files.validate_expert_reference(project, "plan_0001")
+        expert_references.validate_expert_reference(project, "plan_0001")
 
     assert _snapshot(project) == before
     assert path.is_symlink()

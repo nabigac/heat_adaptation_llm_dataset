@@ -88,7 +88,7 @@ class _Controller:
         self.worker_failed = False
         self.stop_reason = None
         self.result_schema = prepare_collaboration_schema("collaboration_result.schema.json")
-        self.response_schema = prepare_collaboration_schema("collaboration_response.schema.json")
+        self.response_schema = prepare_collaboration_schema("collaboration_extracted_dataset.schema.json")
         self.control_tools = coordinator_tools()
         self.history = self._base_history("coordinator")
 

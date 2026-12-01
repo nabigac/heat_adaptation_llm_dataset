@@ -64,29 +64,29 @@
       "additionalProperties": false,
       "properties": {
         "issue_id": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/issue_id"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/issue_id"
         },
         "related_action_id": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/related_action_id"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/related_action_id"
         },
         "issue_description": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/issue_description"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/issue_description"
         },
         "issue_type": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/issue_type"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/issue_type"
         },
         "issue_origin": {"type": "string", "const": "expert"},
         "issue_status": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/issue_status"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/issue_status"
         },
         "resolved_by": {"type": ["string", "null"], "enum": ["expert", null]},
         "resolution": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/resolution"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/resolution"
         }
       },
-      "if": {"$ref": "urn:heat-adaptation:agent-response#/$defs/issue/if"},
-      "then": {"$ref": "urn:heat-adaptation:agent-response#/$defs/issue/then"},
-      "else": {"$ref": "urn:heat-adaptation:agent-response#/$defs/issue/else"}
+      "if": {"$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/if"},
+      "then": {"$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/then"},
+      "else": {"$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/else"}
     }
   }
 }

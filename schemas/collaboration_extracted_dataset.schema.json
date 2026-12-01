@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:heat-adaptation:collaboration-response",
-  "title": "Collaboration final answer",
+  "$id": "urn:heat-adaptation:collaboration-extracted-dataset",
+  "title": "Collaboration extracted dataset",
   "description": "Same plan-data fields as E/V, with fixed C agent identities for issue attribution.",
   "$comment": "Separate C contract; E/V contracts remain unchanged. Model resolutions are claims for expert assessment.",
   "type": "object",

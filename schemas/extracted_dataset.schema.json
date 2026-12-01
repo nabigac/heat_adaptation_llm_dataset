@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:heat-adaptation:agent-response",
-  "title": "Heat adaptation agent final response",
+  "$id": "urn:heat-adaptation:extracted-dataset",
+  "title": "Heat adaptation extracted dataset",
   "description": "Model answer containing plan information, actions, and review issues, defined in DESIGN.md appendices A-D.",
   "$comment": "Load the plan data schema into a local schema registry. Python additionally checks IDs, links, page ranges, one issue per affected record, and issue-stage consistency. A resolved status is an agent claim, not expert confirmation.",
   "type": "object",

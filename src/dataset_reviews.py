@@ -1,4 +1,4 @@
-"""Review dataset-building answers without changing model or comparison records.
+"""Review extracted datasets without changing model or comparison records.
 
 Drafts remain editable. Finalization checks the issues before removing them from
 the data product, then publishes a separate completion record last. No model,
@@ -51,7 +51,7 @@ def review_directory(plan_id: str, review_id: str, *, completed: bool = False) -
 
 def _schema(data, name):
     references = tuple((f"urn:heat-adaptation:{uri}", SCHEMAS / f"{file}.schema.json") for uri, file in (
-        ("plan-data", "plan_data"), ("agent-response", "agent_response"), ("dataset-for-review", "dataset_for_review"), ("review-setup", "review_setup"),
+        ("plan-data", "plan_data"), ("extracted-dataset", "extracted_dataset"), ("dataset-for-review", "dataset_for_review"), ("review-setup", "review_setup"),
     ))
     return validation._validate_structure(data, SCHEMAS / f"{name}.schema.json", name,
         required_formats=("date", "date-time"), schema_references=references) + validation._nonfinite_json_numbers(data)

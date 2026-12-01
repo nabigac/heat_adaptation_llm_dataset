@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:heat-adaptation:completed-review-details",
-  "title": "Completed plan review record",
+  "title": "Completed dataset review details",
   "description": "Separate review history and provenance. Publication completes finalization; the data product contains no issues.",
   "type": "object",
   "additionalProperties": false,

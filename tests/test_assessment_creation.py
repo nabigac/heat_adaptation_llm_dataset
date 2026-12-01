@@ -17,7 +17,7 @@ import pytest
 
 import assessments
 import cli
-import expert_files
+import expert_references
 import storage
 import validation
 from test_agent_loop import PLAN_ID, SOURCE, project
@@ -68,7 +68,7 @@ def study(ready, run_record, template_directory, tmp_path):
             issue("issue_0004", origin="verifier"),
         ])
         publish(ready.root, verifier, "verifier", 1, input_run_id="run_extract_0001")
-        expert_files.create_expert_reference(ready.root, PLAN_ID)
+        expert_references.create_expert_reference(ready.root, PLAN_ID)
         path = ready.root / f"data/comparison/expert_references/{PLAN_ID}/expert_reference.json"
         reference = read_json_file(path)
         reference["plan_data"] = deepcopy(extractor["plan_data"])
@@ -77,7 +77,7 @@ def study(ready, run_record, template_directory, tmp_path):
         reference["plan_data"]["actions"].append(another)
         reference["plan_issues"]["issues"] = []
         write_json_file(path, reference, ensure_ascii=False)
-        expert_files.freeze_expert_reference(ready.root, PLAN_ID)
+        expert_references.freeze_expert_reference(ready.root, PLAN_ID)
         shutil.copytree(ready.root, template_directory)
     root = tmp_path / "assessment study"
     shutil.copytree(template_directory, root)

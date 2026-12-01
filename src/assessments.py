@@ -13,7 +13,7 @@ import re
 from datetime import datetime, timezone
 
 import run_files
-import expert_files
+import expert_references
 import storage
 import validation
 from legacy_records import canonical_data_path, effective_run_purpose
@@ -136,7 +136,7 @@ def select_assessment_runs(
 
 
 def _reference_snapshot(root, plan_id):
-    reference = expert_files.validate_expert_reference(root, plan_id)
+    reference = expert_references.validate_expert_reference(root, plan_id)
     freeze = storage.load_expert_reference_freeze(root, plan_id)
     if freeze is None:
         raise ValueError("Complete, review, and freeze the expert reference before creating an assessment.")
@@ -233,7 +233,7 @@ def _recheck_inputs(root, plan_id, metadata):
         # The output fingerprint pins the accepted record. Its supporting files
         # must also remain valid at use, not merely at selection.
         storage.load_run_record(root, run["run_details_path"])
-    expert_files.validate_expert_reference(root, plan_id)
+    expert_references.validate_expert_reference(root, plan_id)
     _, preparation, pages = storage.load_plan_preparation(root, plan_id, metadata["source"]["preparation_path"])
     if storage.preparation_text_fingerprint(preparation, pages) != metadata["source"]["fingerprint"]:
         raise ValueError("Prepared source differs from its recorded assessment fingerprint.")

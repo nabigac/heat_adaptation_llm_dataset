@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:heat-adaptation:dataset-for-review",
   "title": "Editable dataset for review",
-  "description": "A saved dataset-building answer with remaining open issues for expert review. Python checks source continuity and completion.",
+  "description": "An extracted dataset with remaining open issues for expert review. Python checks source continuity and completion.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -44,22 +44,22 @@
       ],
       "properties": {
         "issue_id": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/issue_id"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/issue_id"
         },
         "related_action_id": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/related_action_id"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/related_action_id"
         },
         "issue_description": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/issue_description"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/issue_description"
         },
         "issue_type": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/issue_type"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/issue_type"
         },
         "issue_status": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/issue_status"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/issue_status"
         },
         "resolution": {
-          "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/properties/resolution"
+          "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/properties/resolution"
         },
         "issue_origin": {
           "type": "string",
@@ -85,13 +85,13 @@
         }
       },
       "if": {
-        "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/if"
+        "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/if"
       },
       "then": {
-        "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/then"
+        "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/then"
       },
       "else": {
-        "$ref": "urn:heat-adaptation:agent-response#/$defs/issue/else"
+        "$ref": "urn:heat-adaptation:extracted-dataset#/$defs/issue/else"
       }
     },
     "text": {

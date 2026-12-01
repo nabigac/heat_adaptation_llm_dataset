@@ -20,7 +20,7 @@ from validation import validate_agent_response, validate_agent_response_structur
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAN_DATA_URI = "urn:heat-adaptation:plan-data"
-RESPONSE_URI = "urn:heat-adaptation:agent-response"
+RESPONSE_URI = "urn:heat-adaptation:extracted-dataset"
 DIALECT = "https://json-schema.org/draft/2020-12/schema"
 
 
@@ -195,7 +195,7 @@ def schema_files(tmp_path, monkeypatch):
     def write(content=None, response=None):
         documents = {
             "plan_data.schema.json": {"$schema": DIALECT, "$id": PLAN_DATA_URI, **(content or {})},
-            "agent_response.schema.json": {"$schema": DIALECT, "$id": RESPONSE_URI,
+            "extracted_dataset.schema.json": {"$schema": DIALECT, "$id": RESPONSE_URI,
                 **(response if response is not None else {"type": "object", "properties": {"plan_data": {"$ref": PLAN_DATA_URI}}})},
         }
         for filename, document in documents.items():

@@ -41,7 +41,7 @@ dev = [
 # Install the design's flat src/ modules explicitly. uv sync uses an editable
 # local install; release packaging of schema resources is a later step.
 package-dir = {"" = "src"}
-py-modules = ["agent_budget", "agents", "artifact_io", "assessment_validation", "assessments", "cli", "collaboration", "collaboration_budget", "collaboration_check", "collaboration_contracts", "collaboration_runner", "collaboration_storage", "dataset_assembly", "document_tools", "documents", "expert_files", "expert_templates", "huggingface_api", "huggingface_check", "legacy_records", "metric_summaries", "metrics", "models", "plan_reviews", "quotation_diagnostics", "repair", "run_files", "storage", "validation"]
+py-modules = ["agent_budget", "agents", "artifact_io", "assessment_validation", "assessments", "cli", "collaboration", "collaboration_budget", "collaboration_check", "collaboration_contracts", "collaboration_runner", "collaboration_storage", "dataset_assembly", "dataset_reviews", "document_tools", "documents", "expert_references", "expert_templates", "huggingface_api", "huggingface_check", "legacy_records", "metric_summaries", "metrics", "models", "quotation_diagnostics", "repair", "run_files", "storage", "validation"]
 packages = []
 
 [tool.pytest.ini_options]

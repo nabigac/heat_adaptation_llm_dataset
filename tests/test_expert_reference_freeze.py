@@ -13,7 +13,7 @@ import json
 import pytest
 
 import cli
-import expert_files
+import expert_references
 import storage
 from expert_templates import blank_action
 from test_expert_reference_validation import (
@@ -25,7 +25,7 @@ PLAN_ID = "plan_0001"
 
 
 def freeze(root):
-    return expert_files.freeze_expert_reference(root, PLAN_ID)
+    return expert_references.freeze_expert_reference(root, PLAN_ID)
 
 
 def freeze_path(root):
@@ -54,14 +54,14 @@ def test_freeze_preserves_exact_reference_and_source_without_reading_model_outpu
     assert "frozen_by" not in metadata
     assert metadata["confirmed_complete"] is True
     assert datetime.fromisoformat(metadata["frozen_at"]).utcoffset().total_seconds() == 0
-    assert expert_files.validate_expert_reference(project, PLAN_ID) == _read_reference(project)
+    assert expert_references.validate_expert_reference(project, PLAN_ID) == _read_reference(project)
     assert _snapshot(project) == before | {path: freeze_path(project).read_bytes()}
 
 
 def test_removed_confirmation_identity_argument_writes_nothing(project):
     before = _snapshot(project)
     with pytest.raises(TypeError, match="frozen_by"):
-        expert_files.freeze_expert_reference(project, PLAN_ID, frozen_by=["obsolete"])
+        expert_references.freeze_expert_reference(project, PLAN_ID, frozen_by=["obsolete"])
     assert _snapshot(project) == before
 
 
@@ -92,7 +92,7 @@ def test_frozen_references_reject_every_editor_operation(project, operation):
     freeze(project)
     before = _snapshot(project)
     with pytest.raises(ValueError, match="frozen for assessment"):
-        expert_files.edit_expert_reference(project, PLAN_ID, operation=operation)
+        expert_references.edit_expert_reference(project, PLAN_ID, operation=operation)
     assert _snapshot(project) == before
 
 
@@ -112,7 +112,7 @@ def test_missing_frozen_reference_cannot_be_reset_by_creation(project):
     _reference_path(project).unlink()
     before = _snapshot(project)
     with pytest.raises(ValueError, match="frozen for assessment"):
-        expert_files.create_expert_reference(project, PLAN_ID)
+        expert_references.create_expert_reference(project, PLAN_ID)
     assert _snapshot(project) == before
 
 
@@ -132,7 +132,7 @@ def test_any_direct_change_to_frozen_reference_is_detected(project, change):
         _write_reference(project, reference)
     before = _snapshot(project)
     with pytest.raises(ValueError, match="fingerprint"):
-        expert_files.validate_expert_reference(project, PLAN_ID)
+        expert_references.validate_expert_reference(project, PLAN_ID)
     assert _snapshot(project) == before
 
 
@@ -146,7 +146,7 @@ def test_freeze_must_still_match_registered_original_context(project, field, val
     metadata[field] = value
     write_json_file(freeze_path(project), metadata)
     with pytest.raises(ValueError, match=f"{field} no longer matches"):
-        expert_files.validate_expert_reference(project, PLAN_ID)
+        expert_references.validate_expert_reference(project, PLAN_ID)
 
 
 @pytest.mark.parametrize("damage", ["json", "duplicate", "schema", "wrong_plan", "wrong_path", "directory", "symlink", "dangling"])
@@ -174,9 +174,9 @@ def test_damaged_freeze_never_silently_unlocks_a_reference(project, damage):
                 target.write_bytes(contents)
             path.symlink_to(target)
     with pytest.raises((OSError, ValueError)):
-        expert_files.validate_expert_reference(project, PLAN_ID)
+        expert_references.validate_expert_reference(project, PLAN_ID)
     with pytest.raises((OSError, ValueError)):
-        expert_files.edit_expert_reference(project, PLAN_ID, operation="add_action")
+        expert_references.edit_expert_reference(project, PLAN_ID, operation="add_action")
     with pytest.raises((OSError, ValueError)):
         freeze(project)
 

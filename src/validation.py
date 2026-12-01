@@ -40,8 +40,8 @@ _PLAN_DATA_SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "plan
 _EXPERT_REFERENCE_SCHEMA_PATH = (
     _PLAN_DATA_SCHEMA_PATH.parent / "expert_reference.schema.json"
 )
-_AGENT_RESPONSE_SCHEMA_PATH = (
-    Path(__file__).resolve().parents[1] / "schemas" / "agent_response.schema.json"
+_EXTRACTED_DATASET_SCHEMA_PATH = (
+    Path(__file__).resolve().parents[1] / "schemas" / "extracted_dataset.schema.json"
 )
 _RUN_SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "run.schema.json"
 _PROFILES_SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "profiles.schema.json"
@@ -49,12 +49,11 @@ _TOOL_LOG_SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas" / "tool_
 _VALIDATION_REPORT_SCHEMA_PATH = (
     Path(__file__).resolve().parents[1] / "schemas" / "validation_report.schema.json"
 )
-_PLAN_DATA_SCHEMA_URI = "urn:heat-adaptation:plan-data"
-_AGENT_RESPONSE_SCHEMA_URI = "urn:heat-adaptation:agent-response"
-_RUN_SCHEMA_URI = "urn:heat-adaptation:run"
 # These URNs are names for rule documents, not websites or run/document IDs.
 # _validate_structure maps them to explicitly selected local files for $ref.
-_CURATED_SCHEMA_PATH = _PLAN_DATA_SCHEMA_PATH.parent / "curated_dataset.schema.json"
+_PLAN_DATA_SCHEMA_URI = "urn:heat-adaptation:plan-data"
+_EXTRACTED_DATASET_SCHEMA_URI = "urn:heat-adaptation:extracted-dataset"
+_RUN_SCHEMA_URI = "urn:heat-adaptation:run"
 
 
 # A dataclass groups related values into one record. frozen=True prevents later
@@ -157,7 +156,7 @@ def validate_plan_data_structure(data: object) -> list[ValidationProblem]:
 def validate_agent_response_structure(data: object) -> list[ValidationProblem]:
     """Check plan data and issues, including open/resolved issue field rules."""
     return _validate_structure(
-        data, _AGENT_RESPONSE_SCHEMA_PATH, "agent response",
+        data, _EXTRACTED_DATASET_SCHEMA_PATH, "agent response",
         required_formats=("date",),
         schema_references=((_PLAN_DATA_SCHEMA_URI, _PLAN_DATA_SCHEMA_PATH),),
     )
@@ -170,7 +169,7 @@ def validate_expert_reference_structure(data: object) -> list[ValidationProblem]
         required_formats=("date",),
         schema_references=(
             (_PLAN_DATA_SCHEMA_URI, _PLAN_DATA_SCHEMA_PATH),
-            (_AGENT_RESPONSE_SCHEMA_URI, _AGENT_RESPONSE_SCHEMA_PATH),
+            (_EXTRACTED_DATASET_SCHEMA_URI, _EXTRACTED_DATASET_SCHEMA_PATH),
         ),
     )
 
@@ -218,7 +217,7 @@ def validate_run_record_structure(data: object) -> list[ValidationProblem]:
         validation_view(data, "run"), _RUN_SCHEMA_PATH, "run record", required_formats=("date", "date-time"),
         schema_references=(
             (_PLAN_DATA_SCHEMA_URI, _PLAN_DATA_SCHEMA_PATH),
-            (_AGENT_RESPONSE_SCHEMA_URI, _AGENT_RESPONSE_SCHEMA_PATH),
+            (_EXTRACTED_DATASET_SCHEMA_URI, _EXTRACTED_DATASET_SCHEMA_PATH),
         ),
     )
     if problems:
@@ -496,26 +495,6 @@ def validate_agent_response(
     return _validate_response_references(
         data, page_count=page_count, stage=stage
     )
-
-
-def validate_curated_dataset(data: object, *, page_count: int) -> list[ValidationProblem]:
-    """Check curated E/V or C answers, allowing expert-authored resolutions.
-
-    Each answer uses one workflow's issue identities. Shared field and reference
-    checks still apply, and validation never changes the supplied answer.
-    Format and references are checked here. Source meaning and expert approval
-    remain research judgments recorded separately from validation success.
-    """
-    problems = _validate_structure(
-        data, _CURATED_SCHEMA_PATH, "curated dataset", required_formats=("date",),
-        schema_references=(
-            (_PLAN_DATA_SCHEMA_URI, _PLAN_DATA_SCHEMA_PATH),
-            (_AGENT_RESPONSE_SCHEMA_URI, _AGENT_RESPONSE_SCHEMA_PATH),
-        ),
-    ) + _validate_page_count(page_count)
-    if problems:
-        return problems
-    return _validate_response_references(data, page_count=page_count, stage="expert")
 
 
 def _validate_response_references(

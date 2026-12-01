@@ -20,7 +20,7 @@ def validate_record(record, *, check_settings=True):
     references = tuple((uri, SCHEMAS / filename) for uri, filename in (
         ("urn:heat-adaptation:run", "run.schema.json"),
         ("urn:heat-adaptation:plan-data", "plan_data.schema.json"),
-        ("urn:heat-adaptation:collaboration-response", "collaboration_response.schema.json"),
+        ("urn:heat-adaptation:collaboration-extracted-dataset", "collaboration_extracted_dataset.schema.json"),
         ("urn:heat-adaptation:collaboration-config", "collaboration_config.schema.json"),
     ))
     problems = _validate_structure(validation_view(record, "collaboration"), SCHEMAS / "collaboration_run.schema.json", "C run",

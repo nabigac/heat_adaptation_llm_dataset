@@ -15,8 +15,8 @@ LLM inference uses hugging face with deepinfra as the fixed host. PDF preparatio
 ## study design
 
 1. develop and refine the study process on two plans.
-2. add eight plans (10 plans total, including the initial 2 plans) and fix the final code, prompts, settings, and preparations.
-3. run all ten plans through 3 agentic workflows (E, E+V, and C) to receive **30 extracted datasets from successful runs**.
+2. add eight plans (10 plans total, including the initial 2 plans) and establish the final code, prompts, settings, and preparations.
+3. run all ten plans through 3 agentic workflows (E, E+V, and C) under the final settings to receive **30 extracted datasets from successful runs**.
 4. experts compare the three extracted datasets for each plan against its expert reference dataset.
 
 ## study process
@@ -137,7 +137,7 @@ each workflow has a 90-minute ceiling with 30 minutes reserved for the final ans
 uv run --locked heat-adaptation-llm-dataset create_expert_reference plan_0001
 ```
 
-edit `data/comparison/expert_references/plan_0001/expert_reference.json` from the PDF. replace `TODO:` guidance and remove unused blanks. complete it before viewing extracted datasets where no prior exposure has occurred.
+edit `data/comparison/expert_references/plan_0001/expert_reference.json` from the PDF. replace `TODO:` guidance and remove unused blanks.
 
 choose the edit commands you need. add a guided blank action or issue:
 
@@ -177,7 +177,7 @@ uv run --locked heat-adaptation-llm-dataset validate_expert_reference plan_0001
 uv run --locked heat-adaptation-llm-dataset freeze_expert_reference plan_0001
 ```
 
-freezing records exact reference/PDF fingerprints, time, and readiness confirmation. experts establish accuracy and completeness. see [reference tools](IMPLEMENTATION.MD#expert-reference-dataset-creation--implemented).
+freezing records exact reference/PDF fingerprints, time, and readiness confirmation. experts establish accuracy and completeness. see [reference tools](IMPLEMENTATION.MD#expert-reference-creation).
 
 ### 4. create, compare, and fill the assessment
 
@@ -188,7 +188,7 @@ uv run --locked heat-adaptation-llm-dataset create_assessment plan_0001 \
   --collaboration-run-id run_collaboration_0001
 ```
 
-requires a frozen expert reference dataset and compatible extracted datasets from successful comparison runs. omitted IDs select the latest eligible E, linked V, and same-preparation C.
+requires a frozen expert reference dataset and compatible extracted datasets from successful comparison runs. omitted IDs select the latest eligible E, linked V, and same-preparation C. for final study selections, follow the [run selection rules](DESIGN.md#study-settings-and-run-selection).
 
 a new `data/comparison/assessments/<plan_id>/assessment_NNNN/` contains:
 
@@ -210,7 +210,7 @@ uv run --locked heat-adaptation-llm-dataset calculate_metrics plan_0001 \
   --assessment-id assessment_0001 --require-complete
 ```
 
-validation checks inputs, CSV fields/links, copied context, and coverage. `--require-complete` requires settled manual review. omit it to inspect valid partial assessments. pending judgments remain `null`, missing measurements are unavailable, and zero-denominator percentages are not applicable.
+validation checks inputs, CSV fields/links, copied context, and coverage. `--require-complete` requires settled manual review. omit it to inspect valid partial assessments. pending judgments produce `null` metric values, missing measurements are unavailable, and zero-denominator percentages are not applicable.
 
 calculation saves a new `metrics_NNNN/` containing `results.json`, `summary.csv`, exact assessment inputs, and code snapshots. it preserves earlier calculations and makes no model/OCR calls.
 
@@ -224,7 +224,7 @@ uv run --locked heat-adaptation-llm-dataset summarize_metrics \
 
 this two-plan example shows the selection syntax. repeat `--result` once for each of the ten final plans, selecting exact calculations from the recorded final run set. check sample completeness manually.
 
-reports go to `data/comparison/reports/summary_NNNN/`. they contain JSON/CSV, selected result copies, and code snapshots. percentages use equal-weight per-plan means. see [reporting details](IMPLEMENTATION.MD#cross-plan-summaries--implemented).
+reports go to `data/comparison/reports/summary_NNNN/`. they contain JSON/CSV, selected result copies, and code snapshots. current software averages percentages and reports counts, time, and tokens as totals. the agreed study presentation uses per-workflow averages for those measures too, with V confirmations as optional supporting information. that summary update is pending. see [reporting details](IMPLEMENTATION.MD#summaries-across-plans).
 
 ### 7. build the full heat adaptation action dataset
 
@@ -239,7 +239,7 @@ uv run --locked heat-adaptation-llm-dataset create_dataset_for_review plan_0001 
 
 `--workflow` selects `E`, `E+V`, or `C`. replace the example run ID with yours. omit `--run-id` to use the latest eligible successful run.
 
-read the generated `review_setup.json`, then edit `data/dataset_building/datasets_for_review/plan_0001/review_0001/dataset_for_review.json`. source copies are preserved under `inputs/`. review remaining open issues against the PDF and correct `plan_data`. record `issue_status: resolved`, `resolved_by: expert`, and a `resolution` explaining each decision. preserve original issue IDs and model-resolved decisions. then validate and finalize:
+read the generated `review_setup.json`, then edit `data/dataset_building/datasets_for_review/plan_0001/review_0001/dataset_for_review.json`. source copies are preserved under `inputs/`. review remaining open issues against the PDF and correct `plan_data`. record `issue_status: resolved`, `resolved_by: expert`, and a `resolution` explaining each decision. preserve original issue IDs and model-resolved decisions. address any new expert concerns before finalization. then validate and finalize:
 
 ```bash
 uv run --locked heat-adaptation-llm-dataset validate_dataset_for_review plan_0001 \
@@ -250,7 +250,7 @@ uv run --locked heat-adaptation-llm-dataset validate_reviewed_dataset plan_0001 
   --review-id review_0001
 ```
 
-finalization saves an expert-reviewed dataset in `expert_reviewed_dataset.json` and `completed_review_details.json` under `data/dataset_building/expert_reviewed_datasets/`. review covers remaining open issues only. repeat for each plan using the same workflow and settings/code version, then combine the expert-reviewed datasets with one `--review` folder per plan:
+finalization saves `expert_reviewed_dataset.json` with plan metadata and actions only. separate `completed_review_details.json` retains issue history and review decisions. both live under `data/dataset_building/expert_reviewed_datasets/`. review covers remaining open issues only. repeat for each plan using the same workflow and settings/code version, then combine the expert-reviewed datasets with one `--review` folder per plan:
 
 ```bash
 uv run --locked heat-adaptation-llm-dataset build_heat_action_dataset \
@@ -260,7 +260,7 @@ uv run --locked heat-adaptation-llm-dataset build_heat_action_dataset \
 uv run --locked heat-adaptation-llm-dataset validate_heat_action_dataset dataset_0001
 ```
 
-each build saves a new `dataset_NNNN/` under `data/dataset_building/heat_action_datasets/`. its `heat_action_dataset.json` contains plan metadata and actions without issue objects. `dataset_build_details.json` identifies the reviewed versions, shared workflow definition, and build evidence. use the review and dataset IDs printed by your commands. see [review and assembly details](IMPLEMENTATION.MD#post-study-plan-review--implemented).
+each build saves a new `dataset_NNNN/` under `data/dataset_building/heat_action_datasets/`. its `heat_action_dataset.json` contains plan metadata and actions without issue objects. `dataset_build_details.json` identifies the reviewed versions, shared workflow definition, and build evidence. use the review and dataset IDs printed by your commands. see [review and assembly details](IMPLEMENTATION.MD#dataset-review-and-finalization).
 
 ## other commands
 

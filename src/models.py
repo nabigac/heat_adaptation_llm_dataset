@@ -21,10 +21,10 @@ _SCHEMA_DIRECTORY = Path(__file__).resolve().parents[1] / "schemas"
 
 _RESPONSE_SCHEMA_FILES = {
     "urn:heat-adaptation:plan-data": "plan_data.schema.json",
-    "urn:heat-adaptation:agent-response": "agent_response.schema.json",
+    "urn:heat-adaptation:extracted-dataset": "extracted_dataset.schema.json",
 }
 
-_RESPONSE_SCHEMA_URI = "urn:heat-adaptation:agent-response"
+_RESPONSE_SCHEMA_URI = "urn:heat-adaptation:extracted-dataset"
 
 _SCHEMA_DIALECT = "https://json-schema.org/draft/2020-12/schema"
 
@@ -150,7 +150,7 @@ def prepare_collaboration_schema(filename: str) -> dict:
     names = {
         "collaboration_task.schema.json": "urn:heat-adaptation:collaboration-task",
         "collaboration_result.schema.json": "urn:heat-adaptation:collaboration-result",
-        "collaboration_response.schema.json": "urn:heat-adaptation:collaboration-response",
+        "collaboration_extracted_dataset.schema.json": "urn:heat-adaptation:collaboration-extracted-dataset",
     }
     if filename not in names:
         raise ResponseSchemaError("Select a known collaboration model contract.")

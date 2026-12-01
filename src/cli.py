@@ -22,8 +22,8 @@ from collaboration_contracts import (
 )
 import documents
 import dataset_assembly
-import expert_files
-import plan_reviews
+import expert_references
+import dataset_reviews
 import storage
 from legacy_records import comparison_membership
 from quotation_diagnostics import QUOTATION_PAGE_REPORT_PATH
@@ -107,14 +107,14 @@ def _validate_reference_command(root: Path, args: argparse.Namespace) -> None:
 
 def _create_dataset_for_review(root: Path, args: argparse.Namespace) -> None:
     """Create an editable answer from an exact eligible model run."""
-    path = plan_reviews.create_dataset_for_review(root, args.plan_id, workflow=args.workflow, run_id=args.run_id)
+    path = dataset_reviews.create_dataset_for_review(root, args.plan_id, workflow=args.workflow, run_id=args.run_id)
     print(f"Dataset for review: {path}/dataset_for_review.json")
     print("Edit plan_data and remaining open issues, then validate and finalize the review.")
 
 
 def _validate_dataset_for_review(root: Path, args: argparse.Namespace) -> int:
     """Distinguish invalid drafts from valid drafts with pending review work."""
-    report = plan_reviews.validate_dataset_for_review(root, args.plan_id, args.review_id)
+    report = dataset_reviews.validate_dataset_for_review(root, args.plan_id, args.review_id)
     if not report.valid:
         for problem in report.problems:
             print(problem.message, file=sys.stderr)
@@ -131,7 +131,7 @@ def _validate_dataset_for_review(root: Path, args: argparse.Namespace) -> int:
 
 def _finalize_reviewed_dataset(root: Path, args: argparse.Namespace) -> None:
     """Publish reviewed data only after its complete issue checks pass."""
-    path = plan_reviews.finalize_reviewed_dataset(root, args.plan_id, args.review_id)
+    path = dataset_reviews.finalize_reviewed_dataset(root, args.plan_id, args.review_id)
     print(f"Expert-reviewed dataset: {path}/expert_reviewed_dataset.json")
     print(f"Completed review details: {path}/completed_review_details.json")
     print("Finalized with review_scope open_issues_only; this does not establish a full expert audit.")
@@ -139,7 +139,7 @@ def _finalize_reviewed_dataset(root: Path, args: argparse.Namespace) -> None:
 
 def _validate_reviewed_dataset(root: Path, args: argparse.Namespace) -> None:
     """Recheck completed snapshots without depending on an editable live draft."""
-    data, record = plan_reviews.load_expert_reviewed_dataset(root, args.plan_id, args.review_id)
+    data, record = dataset_reviews.load_expert_reviewed_dataset(root, args.plan_id, args.review_id)
     print(f"Expert-reviewed dataset validation passed for {args.plan_id} / {args.review_id}.")
     print(f"Workflow: {record['workflow']}; actions: {len(data['actions'])}")
     print(f"Review scope: {record['review_scope']}")
@@ -379,7 +379,7 @@ def _add_reviews_commands(commands) -> None:
     draft_parser = commands.add_parser("create_dataset_for_review",
         help="Copy a dataset-building answer for open-issue review.", allow_abbrev=False)
     draft_parser.add_argument("plan_id", help="Registered comparison or expansion plan ID.")
-    draft_parser.add_argument("--workflow", choices=tuple(plan_reviews.STAGES), required=True,
+    draft_parser.add_argument("--workflow", choices=tuple(dataset_reviews.STAGES), required=True,
         help="Chosen extraction workflow: E, E+V, or C.")
     draft_parser.add_argument("--run-id", help="Exact successful dataset-building run; default: latest eligible run of this workflow.")
     _add_project_argument(draft_parser)
@@ -638,7 +638,7 @@ def _update_plan_data(root: Path, args: argparse.Namespace) -> None:
 
 def _create_expert_reference(root: Path, args: argparse.Namespace) -> None:
     """Create a form without model calls, then show where the expert can edit it."""
-    path = expert_files.create_expert_reference(
+    path = expert_references.create_expert_reference(
         root, args.plan_id
     )
     print(f"Expert reference: {path}")
@@ -649,7 +649,7 @@ def _create_expert_reference(root: Path, args: argparse.Namespace) -> None:
 
 def _validate_expert_reference(root: Path, plan_id: str) -> None:
     """Report checks without marking the expert's scientific assessment complete."""
-    reference = expert_files.validate_expert_reference(root, plan_id)
+    reference = expert_references.validate_expert_reference(root, plan_id)
     actions = reference["plan_data"]["actions"]
     print(f"Expert reference validation passed for {_display_text(plan_id)}.")
     print(f"Actions: {len(actions)}")
@@ -670,7 +670,7 @@ def _edit_expert_reference(root: Path, args: argparse.Namespace) -> None:
     else:
         operation = "remove_action" if args.remove_action is not None else "remove_issue"
         record_id = getattr(args, operation) or None
-    path, affected_id = expert_files.edit_expert_reference(
+    path, affected_id = expert_references.edit_expert_reference(
         root, args.plan_id, operation=operation, record_id=record_id,
     )
     print(f"Expert reference: {path}")
@@ -680,7 +680,7 @@ def _edit_expert_reference(root: Path, args: argparse.Namespace) -> None:
 
 def _freeze_expert_reference(root: Path, args: argparse.Namespace) -> None:
     """Record confirmation without capturing a name or starting model work."""
-    path = expert_files.freeze_expert_reference(root, args.plan_id)
+    path = expert_references.freeze_expert_reference(root, args.plan_id)
     freeze = storage.load_expert_reference_freeze(root, args.plan_id)
     print(f"Expert reference freeze: {path}")
     print(f"Reference SHA-256: {freeze['reference_sha256']}")

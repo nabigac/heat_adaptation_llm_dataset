@@ -3,7 +3,7 @@
   "$id": "urn:heat-adaptation:run",
   "title": "Heat adaptation run record",
   "description": "One extractor or verifier attempt, including saved run settings, measurements, plan data, and plan issues, from DESIGN.md Appendix A.",
-  "$comment": "Python supplies run metadata and measurements. Load the plan data and agent-response schemas locally. Python checks finite numbers, timestamp order, paths, role agreement, truncation, and embedded response references. Storage must later resolve saved files and linked runs without rewriting completed work.",
+  "$comment": "Python supplies run metadata and measurements. Load the plan data and extracted-dataset schemas locally. Python checks finite numbers, timestamp order, paths, role agreement, truncation, and embedded response references. Storage must later resolve saved files and linked runs without rewriting completed work.",
   "type": "object",
   "required": [
     "schema_version", "plan_id", "run_id", "stage", "purpose", "input_run_id",
@@ -31,7 +31,7 @@
     "model_calls": {"type": "array", "items": {"$ref": "#/$defs/model_call"}},
     "tool_log_path": {"$ref": "#/$defs/nullable_text"},
     "plan_data": {"anyOf": [{"type": "null"}, {"$ref": "urn:heat-adaptation:plan-data"}]},
-    "plan_issues": {"anyOf": [{"type": "null"}, {"$ref": "urn:heat-adaptation:agent-response#/properties/plan_issues"}]},
+    "plan_issues": {"anyOf": [{"type": "null"}, {"$ref": "urn:heat-adaptation:extracted-dataset#/properties/plan_issues"}]},
     "error": {"$ref": "#/$defs/nullable_text"}
   },
   "allOf": [

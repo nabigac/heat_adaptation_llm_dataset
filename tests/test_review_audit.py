@@ -10,13 +10,13 @@ import pytest
 import cli
 import collaboration_storage
 import dataset_assembly
-import plan_reviews
+import dataset_reviews
 import storage
 from test_agent_loop import PLAN_ID, SOURCE, project
 from test_assessment_creation import snapshot, study, template_directory
 from test_collaboration_contracts import configured
 from test_dataset_assembly import complete
-from test_plan_reviews import building
+from test_dataset_reviews import building
 from test_saved_collaboration import ready
 from test_saved_extractor import facts
 
@@ -60,12 +60,12 @@ def test_malformed_c_preserved_input_is_a_readable_validation_failure(study, dam
 
 def test_completed_review_public_snapshot_keeps_checked_exact_bytes(building):
     folder = complete(building)
-    checked = plan_reviews.load_completed_review(building, PLAN_ID, "review_0001")
-    data, record = plan_reviews.load_expert_reviewed_dataset(building, PLAN_ID, "review_0001")
+    checked = dataset_reviews.load_completed_review(building, PLAN_ID, "review_0001")
+    data, record = dataset_reviews.load_expert_reviewed_dataset(building, PLAN_ID, "review_0001")
     assert checked.data == data and checked.record == record
     assert checked.source_run == storage.load_run_record(building, record["source"]["run_details_path"])
     assert "inputs/inputs/extracted_dataset.json" in checked.files
-    assert checked.files == {name: (building / folder / name).read_bytes() for name in plan_reviews.REVIEW_FILES}
+    assert checked.files == {name: (building / folder / name).read_bytes() for name in dataset_reviews.REVIEW_FILES}
 
 
 @pytest.mark.parametrize("product", ["expert_reviewed_dataset", "heat_action_dataset"])

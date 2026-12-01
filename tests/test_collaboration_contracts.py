@@ -40,7 +40,7 @@ def configured(project):
     return project
 
 
-def test_source_builder_ignores_baseline_and_expert_files_and_writes_nothing(configured):
+def test_source_builder_ignores_other_model_datasets_and_expert_references(configured):
     for name in (f"runs/{PLAN_ID}/run_extract_0001/run_details.json",
                  f"data/comparison/expert_references/{PLAN_ID}/expert_reference.json"):
         path = configured / name
@@ -163,8 +163,8 @@ def test_original_and_expanded_worker_contracts_reject_missing_result_fields():
 
 def test_c_keeps_the_baseline_issue_rules_apart_from_agent_identities():
     root = Path(__file__).resolve().parents[1] / "schemas"
-    baseline = read_json_file(root / "agent_response.schema.json")
-    collaboration = read_json_file(root / "collaboration_response.schema.json")
+    baseline = read_json_file(root / "extracted_dataset.schema.json")
+    collaboration = read_json_file(root / "collaboration_extracted_dataset.schema.json")
     issue = deepcopy(collaboration["$defs"]["issue"])
     for field in ("issue_origin", "resolved_by"):
         issue["properties"][field]["enum"] = baseline["$defs"]["issue"]["properties"][field]["enum"]

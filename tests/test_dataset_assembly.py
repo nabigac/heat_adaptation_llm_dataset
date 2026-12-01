@@ -12,13 +12,13 @@ import pytest
 
 import cli
 import dataset_assembly as datasets
-import plan_reviews
+import dataset_reviews
 import storage
 from test_agent_loop import PLAN_ID, SOURCE, project
 from test_assessment_creation import snapshot, study, template_directory
 from test_collaboration_contracts import configured
 from test_metric_summaries import clone_plan
-from test_plan_reviews import building, finish
+from test_dataset_reviews import building, finish
 from test_saved_collaboration import ready
 from test_saved_extractor import facts
 
@@ -33,10 +33,10 @@ def pair(building):
 
 
 def complete(root, plan_id=PLAN_ID, workflow="E"):
-    folder = plan_reviews.create_dataset_for_review(root, plan_id, workflow=workflow)
+    folder = dataset_reviews.create_dataset_for_review(root, plan_id, workflow=workflow)
     finish(root, folder)
     review_id = folder.rsplit("/", 1)[1]
-    return plan_reviews.finalize_reviewed_dataset(root, plan_id, review_id)
+    return dataset_reviews.finalize_reviewed_dataset(root, plan_id, review_id)
 
 
 def update_run(root, plan_id, stage, change):
@@ -252,11 +252,11 @@ def test_versions_preserve_prior_review_selections_and_survive_later_live_edits(
     original = datasets.build_heat_action_dataset(building, [first])
     expected = datasets.load_heat_action_dataset(building, original)
     before = snapshot(building / original)
-    draft = plan_reviews.create_dataset_for_review(building, PLAN_ID, workflow="E")
+    draft = dataset_reviews.create_dataset_for_review(building, PLAN_ID, workflow="E")
     data = finish(building, draft)
     data["plan_data"]["actions"][0]["action"] = "Expert corrected activity detail."
     write_json_file(building / draft / "dataset_for_review.json", data)
-    latest = plan_reviews.finalize_reviewed_dataset(building, PLAN_ID, "review_0002")
+    latest = dataset_reviews.finalize_reviewed_dataset(building, PLAN_ID, "review_0002")
     second = datasets.build_heat_action_dataset(building, [latest])
     assert second.endswith("dataset_0002")
     assert snapshot(building / original) == before

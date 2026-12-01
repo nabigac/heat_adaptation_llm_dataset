@@ -1,4 +1,4 @@
-"""Combine exact completed plan reviews into preserved, issue-free versions.
+"""Combine exact expert-reviewed datasets into preserved, issue-free versions.
 
 The data product contains metadata/actions only. A separate contents record and
 input/code copies retain the review evidence and the recorded common workflow.
@@ -12,13 +12,13 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 
 from artifact_io import (canonical_json_bytes, json_bytes, sha256_bytes, project_file, next_artifact_id, source_code_snapshot)
-import plan_reviews
+import dataset_reviews
 import storage
 import validation
 
 
 ROOT = "data/dataset_building/heat_action_datasets"
-REVIEW_FILES = plan_reviews.REVIEW_FILES
+REVIEW_FILES = dataset_reviews.REVIEW_FILES
 # Git observations can change when adding documents without changing execution.
 # Hardware/loaded-state observations are per-run facts, not workflow choices.
 # They remain preserved in inputs/run_details.json rather than defining compatibility.
@@ -43,7 +43,7 @@ def _review_folder(value):
     if match is None:
         raise ValueError("Select data/dataset_building/expert_reviewed_datasets/<plan_id>/review_NNNN, or its expert_reviewed_dataset.json.")
     plan_id, review_id = match.groups()
-    return plan_reviews.review_directory(plan_id, review_id, completed=True), plan_id, review_id
+    return dataset_reviews.review_directory(plan_id, review_id, completed=True), plan_id, review_id
 
 
 def _dataset_folder(value):
@@ -57,9 +57,9 @@ def _dataset_folder(value):
 
 def _schema(data: object, name: str) -> list[validation.ValidationProblem]:
     """Validate local contracts without retrieving schemas from the network."""
-    return validation._validate_structure(data, plan_reviews.SCHEMAS / f"{name}.schema.json", name,
+    return validation._validate_structure(data, dataset_reviews.SCHEMAS / f"{name}.schema.json", name,
         required_formats=("date", "date-time"),
-        schema_references=(("urn:heat-adaptation:plan-data", plan_reviews.SCHEMAS / "plan_data.schema.json"),),
+        schema_references=(("urn:heat-adaptation:plan-data", dataset_reviews.SCHEMAS / "plan_data.schema.json"),),
     ) + validation._nonfinite_json_numbers(data)
 
 
@@ -106,7 +106,7 @@ class ReviewedInput:
 
 def _load_review(root: Path, folder: str, plan_id: str, review_id: str) -> ReviewedInput:
     """Use review's public snapshot API, then attach its execution definition."""
-    snapshot = plan_reviews.load_completed_review(root, plan_id, review_id, folder=folder)
+    snapshot = dataset_reviews.load_completed_review(root, plan_id, review_id, folder=folder)
     workflow_definition = _workflow(root, snapshot.source_run, snapshot.record["workflow"])
     return ReviewedInput(folder, plan_id, review_id, snapshot.data, snapshot.record, snapshot.files, workflow_definition)
 
@@ -215,7 +215,7 @@ def _check_code(root, folder, fingerprints):
             raise ValueError("Assembly code paths must stay inside the archived code folder.")
         if sha256_bytes(_dataset_file(root, folder + "/artifacts/code/" + name).read_bytes()) != digest:
             raise ValueError("Preserved assembly code differs from its saved fingerprint.")
-    required = {"src/dataset_assembly.py", "src/plan_reviews.py", "schemas/heat_action_dataset.schema.json", "schemas/dataset_build_details.schema.json"}
+    required = {"src/dataset_assembly.py", "src/dataset_reviews.py", "schemas/heat_action_dataset.schema.json", "schemas/dataset_build_details.schema.json"}
     if not required.issubset(fingerprints):
         raise ValueError("Missing assembly code or schema evidence.")
 

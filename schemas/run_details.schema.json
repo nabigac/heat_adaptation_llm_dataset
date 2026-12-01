@@ -3,7 +3,7 @@
   "$id": "urn:heat-adaptation:run-details",
   "title": "Run details",
   "description": "Execution details only. Accepted plan data and issues live in extracted_dataset.json.",
-  "$comment": "Python supplies run metadata and measurements. Load the plan data and agent-response schemas locally. Python checks finite numbers, timestamp order, paths, role agreement, truncation, and embedded response references. Storage must later resolve saved files and linked runs without rewriting completed work.",
+  "$comment": "Python supplies run metadata and measurements. Load the plan data and extracted-dataset schemas locally. Python checks finite numbers, timestamp order, paths, role agreement, truncation, and embedded response references. Storage must later resolve saved files and linked runs without rewriting completed work.",
   "type": "object",
   "required": [
     "schema_version",

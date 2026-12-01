@@ -12,13 +12,14 @@ import json
 import pytest
 
 import cli
-import plan_reviews as reviews
+from collaboration_contracts import CollaborationContractError, validate_collaboration_response
+import dataset_reviews as reviews
 import storage
 from test_agent_loop import PLAN_ID, SOURCE, project
 from test_assessment_creation import issue, publish, snapshot, study, template_directory
 from test_collaboration_contracts import configured
 from test_dataset_building import dataset_outputs, membership
-from test_saved_collaboration import ready
+from test_saved_collaboration import ready, run as run_c
 from test_saved_extractor import facts
 
 
@@ -47,6 +48,76 @@ def finish(root, folder):
             item.update(issue_status="resolved", resolved_by="expert", resolution="Checked the PDF and corrected the recorded detail.")
     write(root, folder, draft)
     return draft
+
+
+def create_c_review(ready, origin="worker_1"):
+    """Exercise review through a saved C run with a controlled open concern."""
+    ready.http.answer["plan_issues"]["issues"] = [issue("issue_0001", origin=origin)]
+    saved = run_c(ready, purpose="dataset_building")
+    assert saved.record["status"] == "succeeded", saved.record["error"]
+    return create(ready.root, "C")
+
+
+@pytest.mark.parametrize("origin", ["worker_1", "worker_2", "coordinator"])
+def test_saved_c_issues_support_expert_review_without_becoming_model_claims(ready, origin):
+    folder = create_c_review(ready, origin)
+    source = ready.root / f"runs/{PLAN_ID}/run_collaboration_0001/extracted_dataset.json"
+    original = source.read_bytes()
+    report = reviews.validate_dataset_for_review(ready.root, PLAN_ID, "review_0001")
+    assert report.valid and report.pending_issue_ids == ("issue_0001",)
+
+    draft = finish(ready.root, folder)
+    assert draft["plan_issues"]["issues"][0]["issue_origin"] == origin
+    assert reviews.validate_dataset_for_review(ready.root, PLAN_ID, "review_0001").complete
+    # Expert decisions belong in the review, and remain forbidden in model data.
+    answer = {key: draft[key] for key in ("plan_data", "plan_issues")}
+    with pytest.raises(CollaborationContractError):
+        validate_collaboration_response(answer, page_count=3, source_metadata=answer["plan_data"]["metadata"])
+
+    reviews.finalize_reviewed_dataset(ready.root, PLAN_ID, "review_0001")
+    clean, record = reviews.load_expert_reviewed_dataset(ready.root, PLAN_ID, "review_0001")
+    assert set(clean) == {"metadata", "actions"}
+    assert record["expert_addressed_issue_ids"] == ["issue_0001"]
+    assert record["issues"][0]["issue_origin"] == origin
+    assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("damage", [
+    "unknown_origin", "foreign_resolver", "open_resolution", "missing_resolver",
+    "missing_resolution", "blank_resolution", "extra_field", "unknown_action",
+    "duplicate_issue", "bad_page", "empty_evidence", "empty_type",
+])
+def test_saved_c_review_retains_issue_and_evidence_guards(ready, damage):
+    folder = create_c_review(ready)
+    draft = read(ready.root, folder)
+    concern = draft["plan_issues"]["issues"][0]
+    action = draft["plan_data"]["actions"][0]
+    if damage == "unknown_origin":
+        concern["issue_origin"] = "worker_3"
+    elif damage == "foreign_resolver":
+        concern.update(issue_status="resolved", resolved_by="verifier", resolution="Checked.")
+    elif damage == "open_resolution":
+        concern.update(resolved_by="expert", resolution="Checked.")
+    elif damage in {"missing_resolver", "missing_resolution"}:
+        del concern["resolved_by" if damage == "missing_resolver" else "resolution"]
+    elif damage == "blank_resolution":
+        concern.update(issue_status="resolved", resolved_by="expert", resolution=" ")
+    elif damage == "extra_field":
+        concern["approved"] = True
+    elif damage == "unknown_action":
+        concern["related_action_id"] = "missing"
+    elif damage == "duplicate_issue":
+        draft["plan_issues"]["issues"].append(deepcopy(concern))
+    elif damage == "bad_page":
+        action["evidence"][0]["page_numbers"] = [4]
+    else:
+        action["evidence" if damage == "empty_evidence" else "action_type"] = []
+    write(ready.root, folder, draft)
+    before = snapshot(ready.root)
+    assert not reviews.validate_dataset_for_review(ready.root, PLAN_ID, "review_0001").valid
+    with pytest.raises(ValueError):
+        reviews.finalize_reviewed_dataset(ready.root, PLAN_ID, "review_0001")
+    assert snapshot(ready.root) == before
 
 
 @pytest.mark.parametrize("workflow", ["E", "E+V", "C"])

@@ -11,7 +11,7 @@ import pytest
 import agents
 import assessments
 import cli
-import expert_files
+import expert_references
 import metric_summaries
 import metrics
 import storage
@@ -112,9 +112,9 @@ def test_migration_preserves_bytes_fingerprints_frozen_reference_and_saved_paren
     registry = storage.load_registry(root)
     assert registry["plans"][0]["pdf_path"].startswith("data/source_pdfs/")
     assert registry["plans"][0]["prepared_source_path"].startswith("data/prepared_plans/")
-    assert expert_files.validate_expert_reference(root, PLAN_ID)
+    assert expert_references.validate_expert_reference(root, PLAN_ID)
     with pytest.raises(ValueError, match="frozen"):
-        expert_files.edit_expert_reference(root, PLAN_ID, operation="add_action")
+        expert_references.edit_expert_reference(root, PLAN_ID, operation="add_action")
     again = storage.migrate_data_layout(root)
     assert not again["moves"] and not again["registry_updated"] and snapshot(root) == after
 

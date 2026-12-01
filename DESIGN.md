@@ -186,10 +186,10 @@ Software checks the assessment for missing or inconsistent entries and calculate
 | Accuracy and completeness | Percentage score across the reference actions, using 0/0.5/1 scores. |
 | Unsupported actions | Count of actions unsupported by the PDF or outside the coding rules, alongside total distinct extracted actions. |
 | Evidence quality | Percentage of extracted actions whose quotations faithfully reproduce the PDF, cite the correct pages, and support all recorded details. |
-| Issue handling | Open issue counts, plus expert-confirmed versus claimed V fixes to initially open E issues. |
+| Issue handling | Open issue counts. Expert-confirmed versus claimed V fixes may be reported as supporting information. |
 | Resources | Processing time and provider-reported input/output tokens for selected successful runs. |
 
-Results compare E+V with E and C with E+V within each plan. Per-plan percentages and differences are averaged with equal weight per plan. Each paired comparison includes only plans with both measures available. Missing judgments or measurements are not treated as zero, and reports identify contributing and excluded plans.
+The main summary reports average results for E, E+V, and C separately across the ten plans, giving each plan equal weight. Per-plan results show variation across the sample. Missing judgments or measurements are not treated as zero, and reports identify contributing and excluded plans for each measure.
 
 Detailed calculations and issue-resolution judgments are described in the [calculation rules](#g-evaluation-measures-and-calculations) and [worked scoring example](IMPLEMENTATION.MD#worked-scoring-example).
 
@@ -391,11 +391,10 @@ Actions absent from the reference are checked against the PDF before being judge
 
 #### Combining results across plans
 
-| Result | Calculation |
-| --- | --- |
-| Percentages | Average the available per-plan percentages, giving each plan equal weight. |
-| Workflow differences | Calculate E+V minus E and C minus E+V within each plan, then average those differences. Include only plans with both measures available. Percentage differences use percentage points. |
-| Counts, time, and tokens | Report totals by workflow across plans with available measurements. |
-| V confirmations | Add confirmed and claimed counts separately across the same contributing plans. |
+The main summary presents E, E+V, and C separately, reporting average action scores, evidence quality, unsupported actions, open issues, processing time, and tokens per plan. Each average is the sum of the per-plan values divided by the number of contributing plans, normally ten. Each plan receives equal weight.
 
-Per-plan results retain their exact calculations, supporting counts, and denominators. Reports identify contributing and excluded plans for every measure. Missing expert judgments remain pending, and missing measurements remain unavailable, with values recorded as `null` rather than zero. A missing time or token component makes that plan's corresponding total unavailable. Percentages with a zero denominator, and V confirmations with no eligible claims, are not applicable.
+Current software behavior and pending reporting work are documented in the [implementation guide](IMPLEMENTATION.MD#summaries-across-plans).
+
+Per-plan results are retained to show variation and preserve the exact calculations, supporting counts, and denominators. V confirmations may be reported as supporting information, showing total expert-confirmed fixes alongside total eligible claims across the same contributing plans.
+
+Reports identify contributing and excluded plans for every measure. Missing expert judgments remain pending, and missing measurements remain unavailable, with values recorded as `null` rather than zero. A missing time or token component makes the corresponding per-plan measure unavailable. Percentages with a zero denominator, and V confirmations with no eligible claims, are not applicable.

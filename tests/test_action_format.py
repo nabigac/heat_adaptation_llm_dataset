@@ -122,12 +122,11 @@ def test_action_and_issue_references_are_checked(response, damage):
     assert validation.validate_agent_response(response, page_count=3, stage="extractor")
 
 
-def test_expert_resolution_is_valid_in_curated_answers_and_rejected_in_model_answers(response):
+def test_model_answers_reject_expert_resolution_claims(response):
     response["plan_issues"]["issues"] = [review_issue(
         issue_status="resolved", resolved_by="expert",
         resolution="The expert checked the original table and corrected the quantity.",
     )]
-    assert validation.validate_curated_dataset(response, page_count=3) == []
     for stage in ("extractor", "verifier"):
         assert validation.validate_agent_response(response, page_count=3, stage=stage)
     provider = Draft202012Validator(models.prepare_response_schema())

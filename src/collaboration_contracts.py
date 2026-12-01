@@ -45,7 +45,7 @@ class CollaborationInput:
 def require_contract(data: object, filename: str) -> None:
     """Apply the original schema, including rules omitted from API grammars."""
     if filename not in {"collaboration_config.schema.json", "collaboration_task.schema.json",
-                        "collaboration_result.schema.json", "collaboration_response.schema.json"}:
+                        "collaboration_result.schema.json", "collaboration_extracted_dataset.schema.json"}:
         raise CollaborationContractError("Select a known local collaboration contract.")
     problems = _validate_structure(
         data, SCHEMAS / filename, "collaboration", required_formats=("date",),
@@ -177,7 +177,7 @@ def validate_worker_result(result: dict, task: dict, *, page_count: int, action_
 
 def validate_collaboration_response(data: dict, *, page_count: int, source_metadata: dict) -> None:
     _require_page_count(page_count)
-    require_contract(data, "collaboration_response.schema.json")
+    require_contract(data, "collaboration_extracted_dataset.schema.json")
     # Reuse action IDs, issue links, empty-field issues and evidence-page checks.
     # The separate C schema restricts origins/resolvers to fixed C identities.
     problems = _validate_response_references(data, page_count=page_count, stage="collaboration")
@@ -195,7 +195,7 @@ def coordinator_tools() -> list[dict]:
     for key in ("task_id", "draft_version"):
         del assignment["properties"][key]
         assignment["required"].remove(key)
-    final = prepare_collaboration_schema("collaboration_response.schema.json")
+    final = prepare_collaboration_schema("collaboration_extracted_dataset.schema.json")
     specs = [
         ("assign_tasks", "Assign one task to each selected worker; independent tasks run in parallel.",
          {"assignments": {"type": "array", "minItems": 1, "maxItems": 2, "items": assignment}}),

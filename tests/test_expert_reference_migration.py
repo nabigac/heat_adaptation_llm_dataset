@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-import expert_files
+import expert_references
 import storage
 from test_expert_reference_validation import _read_reference, _reference_path, project
 
@@ -19,7 +19,7 @@ def legacy_folder(root):
 @pytest.mark.parametrize("frozen", [False, True])
 def test_migration_preserves_all_bytes_and_readable_frozen_history(project, frozen):
     if frozen:
-        expert_files.freeze_expert_reference(project, "plan_0001")
+        expert_references.freeze_expert_reference(project, "plan_0001")
         path = _reference_path(project).with_name("reference_freeze.json")
         metadata = json.loads(path.read_text())
         metadata["reference_path"] = "expert_references/plan_0001/expert_reference.json"
@@ -35,18 +35,18 @@ def test_migration_preserves_all_bytes_and_readable_frozen_history(project, froz
     destination = project / "data/comparison/expert_references"
     assert before == {p.relative_to(destination).as_posix(): p.read_bytes() for p in destination.rglob("*") if p.is_file()}
     assert set(moved) == {f"data/comparison/expert_references/{name}" for name in before}
-    assert expert_files.validate_expert_reference(project, "plan_0001") == reference
+    assert expert_references.validate_expert_reference(project, "plan_0001") == reference
     assert storage.migrate_expert_references(project) == []
     if frozen:
         with pytest.raises(ValueError, match="frozen"):
-            expert_files.edit_expert_reference(project, "plan_0001", operation="add_action")
+            expert_references.edit_expert_reference(project, "plan_0001", operation="add_action")
 
 
 def test_old_reference_cannot_be_reset_by_creation_at_the_new_path(project):
     source = legacy_folder(project)
     before = (source / "plan_0001/expert_reference.json").read_bytes()
     with pytest.raises(ValueError, match="old location"):
-        expert_files.create_expert_reference(project, "plan_0001")
+        expert_references.create_expert_reference(project, "plan_0001")
     assert (source / "plan_0001/expert_reference.json").read_bytes() == before
     assert not (project / "data/comparison/expert_references").exists()
 

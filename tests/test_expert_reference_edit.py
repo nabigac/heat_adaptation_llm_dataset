@@ -10,7 +10,7 @@ from pypdf import PdfWriter
 
 import cli
 import documents
-import expert_files
+import expert_references
 import storage
 import validation
 
@@ -29,7 +29,7 @@ def project(tmp_path):
         source_url="https://example.org/plan.pdf", date_accessed="2026-11-21",
         study_set="comparison",
     )
-    expert_files.create_expert_reference(root, "plan_0001")
+    expert_references.create_expert_reference(root, "plan_0001")
     return root
 
 
@@ -50,7 +50,7 @@ def records(reference, kind):
 
 
 def edit(root, operation, record_id=None):
-    return expert_files.edit_expert_reference(root, "plan_0001", operation=operation, record_id=record_id)
+    return expert_references.edit_expert_reference(root, "plan_0001", operation=operation, record_id=record_id)
 
 
 def context():
@@ -286,7 +286,7 @@ def test_completed_reference_can_include_an_independent_expert_issue(project):
         related_action_id="action_0001",
     )
     write(project, reference)
-    assert expert_files.validate_expert_reference(project, "plan_0001") == reference
+    assert expert_references.validate_expert_reference(project, "plan_0001") == reference
     reference["plan_issues"]["issues"][0].update(
         issue_status="resolved", resolved_by="expert", resolution="A source footnote states the period.",
     )
@@ -310,7 +310,7 @@ def test_legacy_reference_without_guidance_or_issues_remains_readable_and_editab
     reference.pop("plan_issues")
     reference["plan_data"]["actions"] = []
     write(project, reference)
-    assert expert_files.validate_expert_reference(project, "plan_0001") == reference
+    assert expert_references.validate_expert_reference(project, "plan_0001") == reference
     edit(project, "add_issue")
     assert read(project)["plan_issues"]["issues"][0]["issue_origin"] == "expert"
 

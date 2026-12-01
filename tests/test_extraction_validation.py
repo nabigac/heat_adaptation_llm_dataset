@@ -20,7 +20,7 @@ def response(run_record):
 
 
 def test_schema_definitions_are_valid():
-    for name in ("plan_data.schema.json", "agent_response.schema.json", "curated_dataset.schema.json"):
+    for name in ("plan_data.schema.json", "extracted_dataset.schema.json", "collaboration_extracted_dataset.schema.json", "dataset_for_review.schema.json"):
         path = Path(__file__).resolve().parents[1] / "schemas" / name
         Draft202012Validator.check_schema(json.loads(path.read_text()))
 
@@ -179,9 +179,9 @@ def test_response_reuses_the_loaded_content_schema(
 def test_unregistered_schema_reference_is_reported_without_network_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, response: dict
 ) -> None:
-    path = tmp_path / "agent_response.schema.json"
+    path = tmp_path / "extracted_dataset.schema.json"
     path.write_text(json.dumps({"$ref": "https://example.invalid/not-registered"}), encoding="utf-8")
-    monkeypatch.setattr(validation, "_AGENT_RESPONSE_SCHEMA_PATH", path)
+    monkeypatch.setattr(validation, "_EXTRACTED_DATASET_SCHEMA_PATH", path)
     problems = validation.validate_agent_response_structure(response)
     assert len(problems) == 1 and problems[0].category == "other"
     assert "Cannot resolve local schema reference" in problems[0].message

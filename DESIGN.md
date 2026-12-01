@@ -38,7 +38,7 @@ Eligible plans are:
 
 Experts select eligible plans with varied lengths, layouts, and plan types, excluding near-duplicates. Recent versions and city plans are preferred. Plans covering other geographic or administrative scales are also eligible.
 
-### Study sample
+### Study sample and development stages
 
 The ten-plan comparison sample includes the two plans used for initial development and testing, plus eight additional plans. Each saved execution attempt is called a run and has a unique ID. Study runs use `purpose: comparison`. Their versions and IDs identify the datasets included in the final comparison.
 
@@ -48,15 +48,15 @@ The ten-plan comparison sample includes the two plans used for initial developme
 | Additional sample | 8 | Extended execution after initial refinement, with further revisions documented. |
 | Final comparison | All 10 | Execution and assessment of E, E+V, and C under the final settings. |
 
-Selection reasons, document characteristics, and the plans informing refinements are documented. Earlier runs and extracted datasets are preserved as history. All ten plans are rerun under the [final selection rules](#final-versions-and-dataset-selection).
+Selection reasons, document characteristics, and the plans informing refinements are documented. Earlier runs and extracted datasets are preserved as history. All ten plans are rerun under the [study settings and run selection rules](#study-settings-and-run-selection).
 
-### Document preparation
+### PDF text preparation
 
 Document preparation converts each PDF into page-by-page text that models can read, search, and quote. Text is extracted directly where available. Optical character recognition (OCR), which reads text from page images, is used where needed. Physical page references are retained so quotations can be checked against the original PDF.
 
 Preparation runs locally through Python, with EasyOCR used for text recognition. During a run, document tools let agents retrieve prepared page text, locate quotations, and request additional OCR.
 
-### Extracted dataset and action records
+### Extracted dataset structure and action grouping
 
 Each workflow produces one extracted dataset per plan. An action record is one entry describing an action, its details, and the evidence supporting it. An issue records a concern about the extracted data or their source that needs checking. The data are saved as JSON, a text format that organizes information into named fields and lists. The dataset contains:
 
@@ -68,7 +68,7 @@ Each workflow produces one extracted dataset per plan. An action record is one e
 
 Repeated mentions of the same action are grouped while retaining quantities, implementers, locations, phases, timing, costs, benefits, and evidence. Actions with different main tasks or deliverables have separate records, even under one programme. For instance, tree planting and drinking fountains are separate actions, but differing tree planting locations alone do not create separate records.
 
-The [appendix](#appendix-dataset-coding-rules-and-evaluation) defines all fields, categories, missing values, and coding rules. A fictional JSON example of an extracted dataset from a plan is included below:
+The [appendix](#appendix-dataset-fields-coding-rules-and-evaluation-calculations) defines all fields, categories, missing values, and coding rules. A fictional JSON example of an extracted dataset from a plan is included below:
 
 ```json
 {
@@ -117,7 +117,7 @@ The [appendix](#appendix-dataset-coding-rules-and-evaluation) defines all fields
 
 This example groups tree planting across two wards, with a linked issue for costs that could not be recovered from a table. It represents `extracted_dataset.json`. Execution details are stored separately in `run_details.json`.
 
-### Evidence and issues
+### Evidence and issue handling
 
 Evidence consists of exact quotations from continuous passages in the source PDF that support an action and its details. Physical page references are counted from 1, and separate passages have separate evidence entries.
 
@@ -125,7 +125,7 @@ Agents record issues for unclear wording, conflicting evidence, unreadable text,
 
 The E+V workflow retains E's issue IDs and the identity of the agent that first raised each issue, allowing V to follow up and explain any claimed fixes. C tracks its own action and issue IDs independently. During comparison, experts judge V's claimed fixes to initially open E issues. Later dataset-building reviews address remaining open issues and record expert corrections separately.
 
-### Agent workflows and comparison
+### Agent workflows, models, and tools
 
 | Agent workflow | Models and task | Input |
 | --- | --- | --- |
@@ -137,17 +137,17 @@ LLM requests are sent through Hugging Face to models hosted by DeepInfra. Models
 
 The C coordinator can assign work to its two workers, run independent tasks at the same time, compare findings, and revise a shared draft. Both workers contribute. The models keep their coordinator or worker roles, but the tasks assigned to workers can change.
 
-During assessment, experts compare extracted datasets with the PDFs and revise the model instructions (prompts), rules for describing and classifying actions, tools, and review procedures. Examples of problems, revisions, and observed outcomes are preserved. Current results and implementation limits are described in [IMPLEMENTATION.MD](IMPLEMENTATION.MD#current-checkpoint).
+During initial development and testing on two plans, experts compare extracted datasets with the PDFs to refine the model instructions (prompts), rules for describing and classifying actions, tools, and review procedures. Problems, revisions, and observed outcomes are documented. During the final comparison, experts assess each plan's three datasets against its expert reference and PDF using fixed study settings. Current results and implementation limits are described in [IMPLEMENTATION.MD](IMPLEMENTATION.MD#current-checkpoint).
 
-#### Final versions and dataset selection
+#### Study settings and run selection
 
-The final study setup fixes the code version, models and hosting services, prompts and model settings, tools and their limits, timeouts, automatic checks and repairs, each plan's PDF and prepared-text version, and the rules for describing and scoring actions. Versions and selected run IDs are recorded manually.
+The study setup remains unchanged during the final comparison. This includes the code version, models and hosting services, prompts and model settings, tools and their limits, timeouts, automatic checks and repairs, each plan's PDF and prepared-text version, and the rules for describing and scoring actions. Versions and selected run IDs are recorded manually.
 
 All ten plans are run under the final settings with `purpose: comparison`. A successful run completes execution and passes the software's format and file-consistency checks. For each plan, the selected datasets come from the first successful E, its first successful linked V, and the first successful independent C. Retrying V uses the same E dataset. The purpose label alone does not identify the final selections.
 
 Execution failures are retried with unchanged settings. **Any change to the study process requires rerunning all three agent workflows across all ten plans**, including earlier successes. Earlier runs and extracted datasets remain available as history.
 
-#### Budgets, processing, and preservation
+#### Time limits, citation checks, and saved records
 
 Each workflow has a 90-minute limit, including 30 minutes reserved for the final answer. E+V shares its allowance between E and V, and C across its coordinator and workers. Equal time limits do not mean equal amounts of model work.
 
@@ -157,13 +157,17 @@ Run settings, extracted datasets, and supporting records are preserved to keep t
 
 ## 4. Evaluation
 
-### Expert reference dataset and scoring
+Evaluation has three stages: preparing the expert reference, assessing the extracted datasets, and calculating and comparing results. Each plan's E, E+V, and C datasets are assessed before expert corrections are made.
 
-For each plan, experts create an expert reference dataset directly from the original PDF, using the same rules for describing and classifying actions. When experts have not already seen the model datasets, they complete the reference before viewing them. Experts review the completed reference, and software validates its format and record links before it is frozen for scoring all three extracted datasets.
+### Expert reference creation and freezing
 
-Freezing fixes the version of the reference used for assessment. The saved record identifies the exact reference and PDF files and records when the reference was confirmed ready.
+Experts create one reference dataset per plan directly from the original PDF, using the same action coding rules as the models. After expert review and software checks of its format and record links, the reference is frozen. All three extracted datasets are then scored against this same unchanged version.
 
-Actions are matched by meaning rather than exact wording. Records that split or repeat the same action are assessed together, with all claims retained. If one record combines different actions, those actions are assessed separately. Each reference action receives one score:
+### Dataset assessment and scoring
+
+Experts compare each selected dataset with the frozen reference and original PDF, recording judgments in prefilled assessment CSVs. Assessments use only successful runs marked `purpose: comparison`.
+
+Actions are matched by meaning rather than exact wording. Split or repeated records are assessed together, with all claims retained. Actions combined into one record are assessed separately. Each reference action receives one score:
 
 | Score | Judgment |
 | --- | --- |
@@ -171,31 +175,27 @@ Actions are matched by meaning rather than exact wording. Records that split or 
 | 0.5 | Some information about what the action involves is correct, but a required detail is wrong, missing, or unsupported. |
 | 0 | The action is missing, or the matched record contains no correct information about what the action involves. |
 
-Required details include the action's description, type, status, places, recipients, costs/benefits, quantities, implementers, timing, and conditions. The defined missing values are correct when the PDF provides no information. Evidence is assessed separately, so an action with all required details correct can receive full content credit even when its citations are inadequate.
+Scores cover the details required by the coding rules. Defined missing values are correct when the PDF provides no information. Evidence quality is assessed separately from content accuracy. Actions absent from the reference are checked against the PDF before being judged unsupported.
 
-### Evaluation outcomes
+### Metrics and workflow comparison
+
+Software checks the assessment for missing or inconsistent entries and calculates measures from the expert judgments and saved run details:
 
 | Outcome | Measure |
 | --- | --- |
 | Accuracy and completeness | Percentage score across the reference actions, using 0/0.5/1 scores. |
-| Unsupported actions | Unsupported/ineligible action count alongside total distinct extracted actions. |
-| Evidence quality | Percentage of extracted actions with faithful, correctly cited evidence supporting all substantive details. |
-| Review issues | Open issues in E, E+V, and C, plus confirmed and claimed V resolutions of initially open E issues. |
+| Unsupported actions | Count of actions unsupported by the PDF or outside the coding rules, alongside total distinct extracted actions. |
+| Evidence quality | Percentage of extracted actions whose quotations faithfully reproduce the PDF, cite the correct pages, and support all recorded details. |
+| Issue handling | Open issue counts, plus expert-confirmed versus claimed V fixes to initially open E issues. |
 | Resources | Processing time and provider-reported input/output tokens for selected successful runs. |
 
-Actions absent from the reference are checked against the PDF before being judged unsupported. A V resolution is confirmed only when every grouped concern is addressed. C issue handling and agent disagreements are described in review notes, without matching its issue IDs to E's.
+Results compare E+V with E and C with E+V within each plan. Per-plan percentages and differences are averaged with equal weight per plan. Each paired comparison includes only plans with both measures available. Missing judgments or measurements are not treated as zero, and reports identify contributing and excluded plans.
 
-An assessment records expert judgments about one plan's three extracted datasets against its shared reference. Experts fill in CSV (comma-separated values) tables that open in spreadsheet software and are prefilled with the actions, evidence, and issues to review.
+Detailed calculations and issue-resolution judgments are described in the [calculation rules](#g-evaluation-measures-and-calculations) and [worked scoring example](IMPLEMENTATION.MD#worked-scoring-example).
 
-Comparison assessments use only datasets from successful runs marked `purpose: comparison`, whether selected manually or automatically. Experts judge the content and confirm that the selected runs match the study settings and sample. Software checks the assessment files for missing or inconsistent entries and calculates metrics from the expert judgments. The [calculation rules](#g-evaluation-measures-and-calculations) and the [worked scoring example](IMPLEMENTATION.MD#worked-scoring-example) explain these calculations.
+### Study limitations
 
-### Analysis and limitations
-
-Results compare E+V with E and C with E+V within each plan. These paired comparisons measure the difference between two workflows on the same plan. Per-plan percentages and differences are averaged with equal weight per plan. Only plans with both measures available contribute to a paired comparison, and reports identify contributing and excluded plans.
-
-Missing judgments or measurements are not treated as zero. Resource totals cover only selected successful runs. [Appendix G](#g-evaluation-measures-and-calculations) provides detailed calculation and reporting rules.
-
-Findings describe the ten selected plans, including those used for refinement. Source/OCR errors, expert grouping and scoring, reference errors, differences in action detail, and the limited scoring scale may affect the measures. Issue counts also depend on what models notice. C's extra model and resource limits prevent attributing differences to coordination alone. Undisclosed model and hosting details also limit reproducibility.
+Findings describe the ten selected plans, including the two used for initial development. Errors in reading the PDF, reference mistakes, expert grouping and scoring choices, and the limited scoring scale may affect results. Issue counts also depend on what models notice. C's additional model and resource limits prevent attributing differences to coordination alone. Undisclosed model and hosting details also limit reproducibility.
 
 ## 5. Post-study dataset building
 
@@ -211,18 +211,15 @@ Expert review addresses **remaining open issues only**. Experts check relevant P
 
 Expert-reviewed and combined datasets contain **no issue objects**. Review decisions and source evidence are retained separately. Combining datasets requires one reviewed version per plan, no duplicate PDFs, and the same recorded workflow, settings, and code and software versions. Further edits start a new draft, and each combined dataset is saved as a new version. The [dataset-building commands](README.md#7-build-the-full-heat-adaptation-action-dataset) describe the implementation.
 
-## Appendix: dataset, coding rules, and evaluation
+## Appendix: dataset fields, coding rules, and evaluation calculations
 
 A **schema** defines fields, types, and permitted values. An **object** groups named fields, a **list** holds items, and an **enum** limits a value to named choices. `null` represents unavailable information.
 
-Sections A–D define the target plan dataset, E defines category options, F gives coding rules, and G defines evaluation. [IMPLEMENTATION.MD](IMPLEMENTATION.MD#appendix-supporting-json-files) specifies the supporting study files.
+Sections A–D define the dataset structure and fields, E defines allowed types and statuses, F gives action coding rules, and G covers metric calculations and reporting. [IMPLEMENTATION.MD](IMPLEMENTATION.MD#appendix-supporting-json-files) specifies the supporting study files.
 
 All fields are required unless marked optional. Text is nonblank unless stated otherwise. Dates use `YYYY-MM-DD`. Record links refer to items within the same plan dataset, and cited page numbers fall within the original PDF's page range.
 
-<details>
-<summary>Dataset fields and category definitions (A–E)</summary>
-
-### A. Extracted dataset and plan data
+### A. Extracted dataset structure
 
 The model returns an extracted dataset containing `plan_data` and `plan_issues`. Plan metadata stays inside `plan_data.metadata`. `run_details.json` stores execution details, described in the implementation document's [saved run specification](IMPLEMENTATION.MD#saved-run).
 
@@ -238,7 +235,7 @@ Within `plan_data`:
 | `metadata` | object | One plan's metadata, defined in section B. |
 | `actions` | list of action objects | One object per specific heat adaptation action throughout the plan. An empty list follows a completed search, with unresolved source gaps recorded as issues. |
 
-### B. Plan information
+### B. Plan metadata fields
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -253,14 +250,14 @@ Within `plan_data`:
 | `date_accessed` | date string | Collection access date from the selected preparation. |
 | `language` | string | `English` for the present study. |
 
-### C. Action and evidence
+### C. Action and evidence fields
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `action_id` | string | Stable local ID, such as `action_0001`. |
 | `action` | string | Description of one specific action across the plan, retaining implementers, quantities, dates, conditions, and statuses associated with each phase or location. |
 | `action_type` | list of unique enum values | Categories defined in [appendix E](#action-types). An empty list (`[]`) indicates that no type could be justified and is accompanied by an issue describing the classification uncertainty. |
-| `action_status` | enum | Overall status of the grouped action, using the values in [appendix E](#action-status). Coding across phases and locations follows appendix F. |
+| `action_status` | enum | Overall status of the grouped action, using the values in [appendix E](#action-status-values). Coding across phases and locations follows appendix F. |
 | `action_location` | string or null | All stated places or geographic coverage, retaining their associations with phases or quantities where needed. |
 | `action_recipient` | string or null | All stated intended populations or affected groups, retaining relevant local or phase-specific distinctions. |
 | `action_cost` | string or null | Amounts, currency/units, periods, cost character, and qualifications, with each amount linked in the description to its action, location, or phase. Shared amounts are identified. |
@@ -274,7 +271,7 @@ Each evidence object:
 | `quote` | string | Exact continuous source passage, preserving wording and punctuation without rewriting or silent omissions. Separate passages are represented by separate objects. |
 | `page_numbers` | nonempty list of unique positive integers | Every physical PDF position containing quoted words, starting at 1. A continuous passage may span pages. |
 
-### D. Plan issues
+### D. Issue fields and resolution tracking
 
 Within `plan_issues`:
 
@@ -295,9 +292,9 @@ Each issue object:
 | `resolved_by` | enum or null | Agent that resolved the issue, using the same workflow-specific identities as `issue_origin`, or `expert` for a resolution in a dataset-building review draft. Null while open. |
 | `resolution` | string or null | Explanation addressing every concern when resolved. Null while open. |
 
-An open issue has null `resolved_by` and `resolution`. A resolved issue records the resolving role and explains how all grouped concerns were addressed. Model verification may reopen an issue while retaining its ID/origin. Plan review preserves model-resolved statuses and resolutions. Expert assessment of V's claimed resolutions is recorded in the assessment. Later expert fixes belong in review drafts from separate dataset-building runs. Independent expert-reference issues are defined in the [reference form](IMPLEMENTATION.MD#expert-reference-dataset-form).
+An open issue has null `resolved_by` and `resolution`. A resolved issue records the resolving role and explains how all grouped concerns were addressed. Model verification may reopen an issue while retaining its ID/origin. Dataset-building review preserves model-resolved statuses and resolutions. Expert assessment of V's claimed resolutions is recorded in the assessment. Later expert fixes belong in review drafts from separate dataset-building runs. Independent expert-reference issues are defined in the [reference form](IMPLEMENTATION.MD#expert-reference-dataset-form).
 
-### E. Category definitions
+### E. Action types, status values, and issue types
 
 The following tables define the options for `action_type`, `action_status`, and `issue_type` in the JSON fields above.
 
@@ -312,7 +309,7 @@ The four categories describe the mechanisms used by an action. One action may ha
 | `behavioral/cultural` | Actions intended to change knowledge, practices, routines, or cultural and social norms, such as outreach on heat safety. |
 | `nature-based` | Actions using vegetation, ecosystems, or ecological processes to address heat, such as tree canopy or wetland restoration explicitly linked to heat. |
 
-#### Action status
+#### Action status values
 
 Status describes what the selected document reports about the grouped action. The default is `unspecified`. Another value requires an explicit statement or unambiguous source evidence of the overall status. The current date does not advance an action's reported status.
 
@@ -334,8 +331,6 @@ An issue type describes the concern requiring review. Several concerns about the
 | `source_issue` | Missing, unreadable, or unreliable source text limits extraction or evidence checking. This includes errors in optical character recognition (OCR) or problems reading tables. |
 | `extraction_process_issue` | A problem during extraction, tool use, or application of the coding rules raises concern about the extracted dataset's accuracy or completeness. |
 | `no_records_found` | No eligible heat adaptation actions were identified, and review is needed to confirm that finding or investigate possible omissions. |
-
-</details>
 
 ### F. Action coding rules
 
@@ -362,43 +357,45 @@ Coding means describing and classifying actions consistently across plans. These
 
 ### G. Evaluation measures and calculations
 
-The final comparison uses the manually selected E, linked E+V, and independent C datasets for all ten plans. Quality is assessed after automatic processing and before expert corrections. E+V includes the shared extractor and verifier. C includes its own coordinator and all worker execution.
+Evaluation uses the selected successful E, linked E+V, and independent C datasets for all ten plans. The selections are checked manually against the final study settings.
 
-#### Before expert assessment
+#### From assessment to metrics
 
-| Measure | Calculation | Comparison |
-| --- | --- | --- |
-| Open issues | Number of issues whose `issue_status` is `open` in each extracted dataset. | Reported for E, E+V, and C. Independently generated C issues are not matched to E IDs. |
-| Successful processing runtime | Measured processing duration, in seconds. | E uses extractor duration. E+V adds verifier duration. C uses its complete elapsed duration, without summing overlapping worker durations. |
-| Tokens used | Sum of provider-reported input and output tokens across generation calls, with the two components retained. | E uses extractor calls. E+V adds verifier calls. C includes every coordinator and worker call once. |
+Experts complete the assessment CSVs using each plan's frozen reference and PDF. Split or duplicate records for the same action are assessed together, and bundled actions are assessed separately. Counts of extracted actions use these distinct actions, with all claims retained.
 
-Runtime covers setup/loading, requests, tools, saving, validation, permitted repairs, and cleanup. C uses its own elapsed duration, counting overlapping work once. Totals cover selected successful runs. Failed/superseded attempts remain history. Failure counts, preparation, human review, and gaps between attempts are outside the reported measures.
+Software checks the assessment and calculates per-plan metrics from the expert judgments and saved run details. Calculations use datasets after automatic processing and before expert corrections.
 
-#### After expert assessment
+#### Metrics for each plan
 
-Experts manually compare each selected extracted dataset with the frozen expert reference dataset identified in their judgments. Extracted records are grouped by specific action, with split or duplicate records combined and their IDs and all substantive claims retained. Bundled actions are assessed separately. In `extracted_action_review.csv`, `action_group_id` identifies each assessed group and `extracted_action_ids` links its original records. `assessed_action_count` counts actions after grouping. `extracted_record_count` counts the model records. Each reference action receives one score under section 4.
-
-| Measure | Calculation | Interpretation |
-| --- | --- | --- |
-| Action score percentage | Sum of reference action scores ÷ number of reference actions × 100. | Main quality measure, combining correctness and completeness with partial credit. |
-| Unsupported action count | Number of distinct extracted actions judged unsupported or ineligible under the coding rules, alongside the total number of distinct extracted actions. | Counts invented or ineligible actions separately from reference-action scores. Wrong details within a supported action affect its action score. |
-| Actions with adequate evidence | Number of extracted actions with adequate evidence ÷ total distinct extracted actions × 100. | Evidence is adequate when it collectively supports all recorded substantive details and every supplied quotation faithfully reproduces the PDF and cites its correct physical pages. Missing evidence and unsupported actions fail this judgment. |
-| Expert-confirmed verifier resolutions | Number of initially open E issues with `issue_status` set to `resolved` and `resolved_by` set to `verifier` in E+V that experts judge justifiably resolved, reported as confirmed / claimed resolutions. | Applies only to E+V, which revises E. The count of open issues in E supplies the initial issue total. C's independent issue handling is described in review notes. |
-
-For example, six scores of 1, two of 0.5, and two omissions among ten reference actions yield an action score of 70%. Two additional invented actions would contribute to the unsupported action count. The score distribution is recorded in the manual review.
-
-An action can receive full content credit while its supplied evidence is inadequate, for example when its description is correct but its page citation is wrong. Experts check all supplied evidence, recording one adequacy judgment and explanation per extracted action. The explanation identifies important quotation, citation, or coverage failures.
-
-For issue assessment, only initially open E issues that V marks resolved require a resolution judgment. A claimed resolution is confirmed when source review shows that every grouped concern was addressed. Comparisons use extracted datasets after automatic processing and before expert corrections. Later expert fixes are recorded in dataset-building review drafts. Python citation repairs are logged separately and do not create a model-claimed issue resolution. More open issues can reflect improved detection, so counts are interpreted alongside quality scores and examples.
-
-#### Paired comparisons and reporting conventions
-
-| Report | Rule |
+| Metric | Calculation |
 | --- | --- |
-| Per-plan results | Counts/denominators and one exact saved calculation are retained per plan. All 30 selected extracted datasets are checked manually against the final settings. |
-| Percentages | Equal-weight mean of valid per-plan percentages across the ten-plan sample. |
-| Paired changes | E+V minus E and C minus E+V within plans, then mean over eligible pairs. Percentage changes use percentage points. |
-| Counts/resources | Labelled totals by workflow. Confirmed/claimed V resolutions use the same contributing plans. |
-| Missing values | `null` for pending/unavailable observations. Missing required usage/duration makes its total unavailable. Zero-denominator percentages are not applicable. |
+| Action score percentage | Sum of reference action scores ÷ number of reference actions × 100. Scores are 0, 0.5, or 1 under section 4. |
+| Unsupported action count | Number of distinct extracted actions judged unsupported or ineligible, reported alongside the total distinct extracted actions. |
+| Adequate evidence percentage | Extracted actions with adequate evidence ÷ total distinct extracted actions × 100. |
+| Open issue count | Number of issues marked open in each extracted dataset. |
+| Expert-confirmed V fixes | Number of expert-confirmed fixes, reported alongside the number of eligible V claims. |
+| Processing time | Elapsed processing seconds. E+V adds E and V durations. C uses its complete elapsed time, counting overlapping coordinator and worker activity once. |
+| Model tokens | Sum of provider-reported input and output tokens, with both components retained. E+V includes E and V. C includes every coordinator and worker call once. |
 
-Each measure identifies the plans included and those excluded. If experts have not determined whether an action is supported, measures that depend on that judgment remain pending. Actions absent from the reference are checked against the PDF, and omissions in the reference are documented. Absence from the reference alone does not make an extracted action unsupported. Review notes retain examples of quotation and citation problems, added actions, issues, and C collaboration.
+Processing time includes setup, model and tool requests, automatic checks and repairs, saving, and cleanup. PDF preparation, human review, gaps between attempts, and earlier attempts are excluded. Resources cover only the selected successful runs.
+
+For ten reference actions, six full scores, two half scores, and two omissions give (6 + 2 × 0.5) ÷ 10 × 100 = **70%**. Two additional unsupported actions are counted separately. Wrong details within a supported action affect its action score. The score distribution is retained.
+
+#### Evidence and issue judgments
+
+Experts give one evidence judgment and explanation per extracted action. Adequate evidence supports the action and all its recorded details. Every supplied quotation must faithfully reproduce the PDF and cite the correct pages. Missing evidence and unsupported actions fail this judgment. Content scores and evidence quality are assessed independently.
+
+Only initially open E issues that V claims to have resolved are eligible for confirmation. Source review must show that every concern in the issue was addressed. Automatic citation repairs are excluded from V's claims. C's independent issue handling is described in review notes. Open issue counts are interpreted alongside quality scores because models differ in what they detect.
+
+Actions absent from the reference are checked against the PDF before being judged unsupported. Reference omissions and examples supporting the judgments are documented.
+
+#### Combining results across plans
+
+| Result | Calculation |
+| --- | --- |
+| Percentages | Average the available per-plan percentages, giving each plan equal weight. |
+| Workflow differences | Calculate E+V minus E and C minus E+V within each plan, then average those differences. Include only plans with both measures available. Percentage differences use percentage points. |
+| Counts, time, and tokens | Report totals by workflow across plans with available measurements. |
+| V confirmations | Add confirmed and claimed counts separately across the same contributing plans. |
+
+Per-plan results retain their exact calculations, supporting counts, and denominators. Reports identify contributing and excluded plans for every measure. Missing expert judgments remain pending, and missing measurements remain unavailable, with values recorded as `null` rather than zero. A missing time or token component makes that plan's corresponding total unavailable. Percentages with a zero denominator, and V confirmations with no eligible claims, are not applicable.
